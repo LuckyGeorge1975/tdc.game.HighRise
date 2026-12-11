@@ -1,0 +1,47 @@
+# HighRise – Übergabe und Arbeitsregeln
+
+Sim-Tower-Nachbau im Browser (reines JavaScript, ES-Module, kein Framework). Sprache der UI, Texte und Kommentare: Deutsch.
+
+## Befehle
+- `npm test` – Logiktests (`node --test`, kein Browser nötig). Müssen vor jeder Änderung grün sein.
+- `npm start` – Entwicklungsserver auf <http://localhost:3000> (`PORT`, `HOST`, `BASE_PATH` als Umgebungsvariablen).
+- `npm run build` – statische Dateien nach `dist/`.
+- `npm run test:browser` / `npm run verify` – Playwright (braucht `npx playwright install chromium`).
+- `npm run traffic -- --floors 12 --cars 2 --days 3 [--capacity 8 --seed 1 --rooms office,office,flat]` – Verkehr ohne UI simulieren, Kennzahlen je Tag. Das ist das Werkzeug zum Balancing.
+
+## Aufbau
+| Datei | Aufgabe |
+|---|---|
+| `game/simulation.js` | Raster, Bau/Abriss, Wirtschaft pro Spielstunde (`advanceHour`), Stadtziele, Laden/Validieren von Spielständen |
+| `game/traffic.js` | Personen- und Aufzugssimulation in Ticks (1 Tick = 10 Spielsekunden, 360 Ticks = 1 Stunde). Reine Logik, JSON-serialisierbar, Seeded-PRNG im Zustand |
+| `game/app.js` | UI, eine Animationsschleife für alles (Ticks → `traffic.tick`, jede volle Stunde → `advanceHour`) |
+| `scripts/traffic-sim.js` | kopfloses Balancing |
+| `test/*.test.js` | Logiktests; `test/highrise.spec.js` = Playwright |
+
+Zusammenspiel: `traffic.js` liest nur `state.floors` und liefert über `liveStats()` Wartende, mittleren Spitzenstress und Zuverlässigkeit. `advanceHour(state, live)` verwendet das für Zufriedenheit und Mieteinnahmen. Ohne `live` läuft das alte abstrakte Stundenmodell (nur noch für die Tests der Simulation).
+
+## Regeln des Verkehrsmodells (Phase 2, umgesetzt)
+- Jeder Raum erzeugt `ROOM_TYPES[type].people` Personen mit Tagesplan (Büro, Wohnung, Laden/Café). Pläne werden um Mitternacht mit Zufallsversatz neu erzeugt.
+- Eine Warteschlange je Etage, Kabinen im selben Schacht (`state.lift` = Anzahl Kabinen, je 8 Plätze). Ruf wird der nächsten Kabine mit Platz zugeordnet (`assignCalls`), Fahrt nach SCAN-Prinzip.
+- Stress: wächst beim Warten und in voller Kabine, sinkt in Ruhe. Wer in der Lobby ab 70 wartet, geht wieder („Absprung“, kostet Zuverlässigkeit).
+- Tagesabschluss (`endOfDay`): mittlerer Spitzenstress eines Raums ≥ 75 = Verwarnung. Drei in Folge: Mieter ziehen aus (`evictRoom`). Ruhige Tage heilen eine Verwarnung. Verwarnungen stehen in `state.strikes` und werden gespeichert.
+- `app.js` verarbeitet `traffic.events` (`warning`, `moveout`) in `handleTrafficEvents`.
+
+Richtwerte (Seed 1, 3 Räume je Etage): 8 Etagen mit 1 Kabine laufen ruhig, 12 Etagen brauchen 2 Kabinen, 16 Etagen sind mit 3 Kabinen grenzwertig.
+
+## Bekannte Lücken und nächste Schritte
+1. **Playwright ist ungeprüft.** `test/highrise.spec.js` wurde angepasst (`#capacity` zeigt jetzt „2 × 8 Plätze“), aber nie ausgeführt. Bitte `npm run verify` laufen lassen und Fehler beheben.
+2. **Verkehrszustand wird nicht gespeichert**, nur `state.strikes`. Beim Laden baut `startTraffic` die Personen aus der Spielstunde neu auf (Seed = Stunde + 1). Stresshistorie geht verloren.
+3. **Altes Stundenmodell** (`liftCapacity`, `else`-Zweig in `advanceHour`) ist nur noch für Tests da. Entweder entfernen und die Tests auf `live` umstellen oder bewusst behalten.
+4. **Hintergrund-Tabs pausieren das Spiel** (requestAnimationFrame). Gewünscht wäre ein begrenzter Nachlauf beim Zurückkehren.
+5. **Express-/Lokalzonen, zweiter Schacht, Treppen, Sky-Lobby** sind nicht umgesetzt. Der Schacht liegt fest auf Spalte `SHAFT`.
+6. **Neue Raumtypen** (Hotel, Restaurant) fehlen. Läden und Cafés haben nur Personal; Kundschaft kommt aus Büros und Wohnungen (Mittag, Abend).
+7. **Balancing der Wirtschaft:** Alle Räume amortisieren sich nach ca. 180–220 Spielstunden, der Aufzugsausbau kostet 9.000/18.000 €. Mit `npm run traffic` gegen die Einnahmen abgleichen.
+8. **Mobile Ansicht:** Personen (7×16 px) sind auf schmalen Bildschirmen klein, Layout dort nicht geprüft.
+9. **Barrierefreiheit:** Die Personen-Ebene ist `aria-hidden`. Wartende und Absprünge werden nur über Zahlen im Panel „Aufzugsverkehr“ vermittelt.
+
+## Konventionen
+- Neue Logik gehört in `simulation.js` oder `traffic.js` und bekommt einen Test. Keine DOM-Zugriffe dort.
+- Zufall nur über `random(t)` in `traffic.js`, damit Tests mit festem Seed reproduzierbar bleiben.
+- Änderungen am Spielstandformat: `version` erhöhen oder in `loadGame` abwärtskompatibel validieren, ungültige Daten fallen auf `newGame()` zurück.
+- Nach Änderungen: `npm test`, `npm run build`, bei UI-Änderungen zusätzlich `npm run test:browser` und einmal im Browser ansehen.
