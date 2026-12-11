@@ -2,7 +2,7 @@ import { drawIcons } from './icons.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
-  upgradeLift, advanceHour, venueDemand, unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
+  upgradeLift, advanceHour, WEEKDAYS, weekdayOf, venueDemand, unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, MAX_CATCH_UP_TICKS, elapsedTrafficTicks, createTraffic, restoreTraffic,
@@ -124,6 +124,7 @@ function updateTools() {
 function updateHud() {
   const people = population(state);
   byId('day').textContent = `Tag ${Math.floor(state.hour / 24) + 1}`;
+  byId('weekday').textContent = WEEKDAYS[weekdayOf(Math.floor(state.hour / 24))];
   byId('clock').textContent = hourLabel(state.hour);
   byId('cash').textContent = money(state.cash);
   byId('population').textContent = `${numbers.format(people)} Pers.`;

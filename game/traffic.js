@@ -6,7 +6,7 @@
 // Traffic-State liegt, damit gleiche Seeds gleiche Tage ergeben.
 //
 // Zeit: 1 Tick = 10 Spielsekunden, 1 Tag = 8640 Ticks.
-import { COLUMNS, SHAFT, ROOM_TYPES, population, roomAt } from './simulation.js';
+import { COLUMNS, SHAFT, ROOM_TYPES, isWeekend, population, roomAt } from './simulation.js';
 
 export const TICKS_PER_MINUTE = 6;
 export const TICKS_PER_HOUR = 60 * TICKS_PER_MINUTE;
@@ -213,14 +213,29 @@ function buildPlan(t, p) {
     const start = between(t, atFrom, atTo);
     legs.push({ at: minutes(start), ...dest }, { at: minutes(start + between(t, durFrom, durTo)), ...home });
   };
+  const weekend = isWeekend(Math.floor(t.tick / TICKS_PER_DAY));
   if (p.kind === 'office') {
-    add(450, 540, home);                              // 7:30–9:00
-    if (random(t) < 0.8) trip(720, 780, 30, 60);      // Mittagspause
-    add(1020, 1110, out);                             // 17:00–18:30
+    if (weekend) {
+      if (random(t) < 0.1) {                          // gelegentlich Überstunden am Wochenende
+        add(540, 660, home);
+        add(840, 960, out);
+      }
+    } else {
+      add(450, 540, home);                            // 7:30–9:00
+      if (random(t) < 0.8) trip(720, 780, 30, 60);    // Mittagspause
+      add(1020, 1110, out);                           // 17:00–18:30
+    }
   } else if (p.kind === 'flat') {
-    add(420, 540, out);                               // 7:00–9:00
-    add(1020, 1190, home);                            // 17:00–19:50
-    if (random(t) < 0.35) trip(1230, 1290, 30, 90);   // Abendausflug
+    if (weekend && random(t) < 0.7) {                 // Wochenende: später los, tagsüber unterwegs
+      add(540, 780, out);
+      add(900, 1190, home);
+    } else if (weekend) {
+      trip(660, 780, 40, 90);                         // Brunch im Haus
+    } else {
+      add(420, 540, out);                             // 7:00–9:00
+      add(1020, 1190, home);                          // 17:00–19:50
+    }
+    if (random(t) < (weekend ? 0.5 : 0.35)) trip(1230, 1290, 30, 90);   // Abendausflug
   } else if (p.kind === 'hotel') {
     add(420, 630, out);                               // Abreise 7:00–10:30
     add(840, 1080, home);                             // Anreise 14:00–18:00
@@ -408,6 +423,7 @@ const roomKey = p => `${p.roomFloor}:${p.roomStart}`;
 
 // Tagesabschluss: Räume mit hohem Spitzenstress sammeln Verwarnungen, ruhige Tage heilen sie.
 function endOfDay(t) {
+  const weekend = isWeekend(Math.floor(t.tick / TICKS_PER_DAY) - 1);
   const rooms = new Map();
   for (const p of t.persons) {
     const room = rooms.get(roomKey(p)) ?? { floor: p.roomFloor, start: p.roomStart, kind: p.kind, sum: 0, count: 0 };
@@ -415,7 +431,7 @@ function endOfDay(t) {
     room.count++;
     rooms.set(roomKey(p), room);
   }
-  for (const [key, room] of rooms) {
+  for (const [key, room] of weekend ? [] : rooms) {   // Wochenenden zählen weder als schlechter noch als guter Tag
     const mean = room.sum / room.count;
     if (mean >= t.config.badDayStress) t.strikes[key] = (t.strikes[key] ?? 0) + 1;
     else if (mean < t.config.badDayStress * 0.7 && t.strikes[key]) t.strikes[key]--;

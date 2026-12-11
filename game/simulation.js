@@ -30,6 +30,11 @@ export function venueDemand(state) {
 
 // Räume, die den Turm angenehmer machen (heben die Zufriedenheit).
 export const AMENITIES = ['cafe', 'restaurant'];
+// Tag 1 ist ein Montag. Büros arbeiten nur werktags, Wohnungen sind am Wochenende lebhafter.
+export const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+export const weekdayOf = day => ((day % 7) + 7) % 7;
+export const isWeekend = day => weekdayOf(day) >= 5;
+
 export const GOALS = [
   { title: 'Ein belebtes Haus', floors: 5, population: 35, satisfaction: 65, reward: 8000 },
   { title: 'Ein neues Stadtviertel', floors: 9, population: 85, satisfaction: 72, reward: 16000 },
