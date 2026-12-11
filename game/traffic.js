@@ -1,0 +1,420 @@
+// Personen- und Aufzugssimulation (Phase 2).
+//
+// Liest nur das Raster (state.floors) und liefert der Wirtschaft in simulation.js über
+// liveStats() Wartende, Spitzenstress und Zuverlässigkeit. Alles hier ist reine Logik ohne DOM und vollständig
+// JSON-serialisierbar. Der Zufall kommt aus einem Seeded-PRNG, dessen Zustand im
+// Traffic-State liegt, damit gleiche Seeds gleiche Tage ergeben.
+//
+// Zeit: 1 Tick = 10 Spielsekunden, 1 Tag = 8640 Ticks.
+import { SHAFT, ROOM_TYPES } from './simulation.js';
+
+export const TICKS_PER_MINUTE = 6;
+export const TICKS_PER_HOUR = 60 * TICKS_PER_MINUTE;
+export const TICKS_PER_DAY = 24 * TICKS_PER_HOUR;
+export const ENTRANCE_X = 0;
+export const DEFAULTS = {
+  carCapacity: 8,   // Personen pro Kabine
+  doorTicks: 2,     // Türzyklus je Halt
+  moveTicks: 1,     // Fahrzeit je Etage
+  cellsPerTick: 3,  // Gehgeschwindigkeit in Rasterfeldern
+  cars: 1,          // Anzahl Kabinen im Schacht
+  giveUpStress: 70, // Wartende in der Lobby geben ab diesem Stress auf und gehen
+  badDayStress: 75, // Raum mit diesem mittleren Spitzenstress hat einen schlechten Tag
+  maxStrikes: 3,    // so viele schlechte Tage in Folge, dann ziehen die Mieter aus
+};
+const minutes = m => m * TICKS_PER_MINUTE;
+
+function random(t) {
+  t.rng = (t.rng + 0x6D2B79F5) >>> 0; // mulberry32
+  let z = t.rng;
+  z = Math.imul(z ^ (z >>> 15), z | 1);
+  z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
+  return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+}
+const between = (t, from, to) => from + Math.floor(random(t) * (to - from + 1));
+const walkTicks = (t, distance) => Math.ceil(Math.abs(distance) / t.config.cellsPerTick);
+const dayTick = t => t.tick % TICKS_PER_DAY;
+const freshDay = () => ({ boardings: 0, waitSum: 0, waitMax: 0, queueMax: 0, stressMax: 0, tried: 0, giveUps: 0 });
+
+export function createTraffic(game, options = {}) {
+  const { seed = 1, minute = 0, strikes = {}, ...config } = options;
+  const t = {
+    version: 1, tick: minutes(minute), rng: seed >>> 0, nextId: 1,
+    config: { ...DEFAULTS, ...config },
+    persons: [], venues: [], waiting: {},
+    cars: [], strikes, events: [],
+    day: freshDay(), lastDay: null,
+  };
+  setCars(t, t.config.cars);
+  syncPopulation(t, game, true);
+  return t;
+}
+
+// Kabinen kommen nur hinzu (Ausbau des Aufzugs), sie fahren im selben Schacht.
+export function setCars(t, count) {
+  while (t.cars.length < count) t.cars.push({ floor: 0, dir: 0, load: [], phase: 'idle', timer: 0 });
+  t.config.cars = t.cars.length;
+}
+
+const roomCenter = room => room.start + (ROOM_TYPES[room.type].width - 1) / 2;
+
+// Gleicht die Personen mit dem Raster ab: neue Räume bekommen Personen,
+// abgerissene Räume verlieren sie. Aufrufen nach jedem Bau oder Abriss.
+// place: Personen stehen dort, wo ihr Tagesplan sie zur aktuellen Uhrzeit hinführt (Start mitten am Tag).
+// Ohne place kommen neue Personen von draußen.
+export function syncPopulation(t, game, place = false) {
+  const rooms = new Map();
+  t.venues = [];
+  game.floors.forEach((floor, level) => {
+    for (const room of floor) {
+      rooms.set(`${level}:${room.start}`, { ...room, floor: level });
+      if (room.type === 'shop' || room.type === 'cafe') t.venues.push({ floor: level, x: roomCenter(room) });
+    }
+  });
+  for (const key of Object.keys(t.strikes)) if (!rooms.has(key)) delete t.strikes[key];
+  const keep = [];
+  const counts = new Map();
+  for (const p of t.persons) {
+    const key = `${p.roomFloor}:${p.roomStart}`;
+    const room = rooms.get(key);
+    if (room && room.type === p.kind && p.slot < ROOM_TYPES[room.type].people) {
+      keep.push(p);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    } else {
+      removeFromTransport(t, p);
+    }
+  }
+  t.persons = keep;
+  for (const [key, room] of rooms) {
+    const have = new Set(t.persons.filter(p => `${p.roomFloor}:${p.roomStart}` === key).map(p => p.slot));
+    for (let slot = 0; slot < ROOM_TYPES[room.type].people; slot++) {
+      if (!have.has(slot)) t.persons.push(createPerson(t, room, slot, place));
+    }
+  }
+  t.persons.sort((a, b) => a.id - b.id);
+}
+
+function createPerson(t, room, slot, place) {
+  const homeX = roomCenter(room);
+  const resident = room.type === 'flat';
+  const p = {
+    id: t.nextId++, kind: room.type, slot, roomFloor: room.floor, roomStart: room.start, homeX,
+    state: resident ? 'idle' : 'away', floor: resident ? room.floor : 0, x: resident ? homeX : ENTRANCE_X,
+    plan: [], planIdx: 0, leg: null, stage: '', timer: 0, stress: 0, peak: 0, lastPeak: 0, waitFrom: 0,
+  };
+  p.plan = buildPlan(t, p);
+  const last = place ? p.plan.filter(leg => leg.at <= dayTick(t)).at(-1) : null;
+  if (last?.out) Object.assign(p, { state: 'away', floor: 0, x: ENTRANCE_X });
+  else if (last) Object.assign(p, { state: 'idle', floor: last.floor, x: last.x });
+  p.planIdx = p.plan.findIndex(leg => leg.at > dayTick(t));
+  if (p.planIdx < 0) p.planIdx = p.plan.length;
+  return p;
+}
+
+// Tagesplan: Liste von Zielen mit Uhrzeit (in Ticks seit Mitternacht), leicht verschoben je Person.
+function buildPlan(t, p) {
+  const home = { floor: p.roomFloor, x: p.homeX };
+  const out = { floor: 0, x: ENTRANCE_X, out: true };
+  const venue = () => t.venues[Math.floor(random(t) * t.venues.length)];
+  const legs = [];
+  const add = (from, to, dest) => legs.push({ at: minutes(between(t, from, to)), ...dest });
+  const trip = (atFrom, atTo, durFrom, durTo) => {
+    if (!t.venues.length) return;
+    const dest = venue();
+    const start = between(t, atFrom, atTo);
+    legs.push({ at: minutes(start), ...dest }, { at: minutes(start + between(t, durFrom, durTo)), ...home });
+  };
+  if (p.kind === 'office') {
+    add(450, 540, home);                              // 7:30–9:00
+    if (random(t) < 0.8) trip(720, 780, 30, 60);      // Mittagspause
+    add(1020, 1110, out);                             // 17:00–18:30
+  } else if (p.kind === 'flat') {
+    add(420, 540, out);                               // 7:00–9:00
+    add(1020, 1190, home);                            // 17:00–19:50
+    if (random(t) < 0.35) trip(1230, 1290, 30, 90);   // Abendausflug
+  } else {
+    add(510, 570, home);                              // Personal Laden/Café
+    add(1080, 1140, out);
+  }
+  return legs.sort((a, b) => a.at - b.at);
+}
+
+function removeFromTransport(t, p) {
+  for (const key of Object.keys(t.waiting)) t.waiting[key] = t.waiting[key].filter(id => id !== p.id);
+  for (const car of t.cars) car.load = car.load.filter(id => id !== p.id);
+}
+
+function startTrip(t, p, leg) {
+  p.leg = leg;
+  p.state = 'walking';
+  if (p.floor === 0 && leg.floor > 0) t.day.tried++;
+  if (p.floor === leg.floor) {
+    p.stage = 'final';
+    p.timer = walkTicks(t, p.x - leg.x);
+  } else {
+    p.stage = 'toShaft';
+    p.timer = walkTicks(t, p.x - SHAFT);
+  }
+}
+
+function arriveWalking(t, p) {
+  if (p.stage === 'toShaft') {
+    p.x = SHAFT;
+    p.state = 'waiting';
+    p.waitFrom = t.tick;
+    (t.waiting[p.floor] ??= []).push(p.id);
+  } else {
+    p.x = p.leg.x;
+    p.floor = p.leg.floor;
+    p.state = p.leg.out ? 'away' : 'idle';
+    p.leg = null;
+  }
+}
+
+function stepPerson(t, p) {
+  if (p.state === 'idle' || p.state === 'away') {
+    while (p.planIdx < p.plan.length && p.plan[p.planIdx].at <= dayTick(t) && !p.leg) {
+      const leg = p.plan[p.planIdx++];
+      const already = leg.out ? p.state === 'away' :
+        p.state === 'idle' && p.floor === leg.floor && p.x === leg.x;
+      if (!already) startTrip(t, p, leg);
+    }
+  }
+  if (p.state === 'walking' && --p.timer <= 0) arriveWalking(t, p);
+  const crowded = p.state === 'riding' && t.cars.some(car => car.load.includes(p.id) && car.load.length / t.config.carCapacity > 0.9);
+  const delta = { waiting: 0.5 + Math.min(1, (t.tick - p.waitFrom) / minutes(5)) * 0.5,
+    riding: 0.1 + (crowded ? 0.2 : 0), walking: 0, idle: -0.3, away: -1 }[p.state];
+  p.stress = Math.min(100, Math.max(0, p.stress + delta));
+  if (p.stress > p.peak) p.peak = p.stress;
+  if (p.stress > t.day.stressMax) t.day.stressMax = p.stress;
+  if (p.state === 'waiting' && p.floor === 0 && p.stress >= t.config.giveUpStress) giveUp(t, p);
+}
+
+// Wer in der Lobby zu lange wartet, geht wieder: ein Ausfall für Miete und Zuverlässigkeit.
+function giveUp(t, p) {
+  removeFromTransport(t, p);
+  Object.assign(p, { state: 'away', x: ENTRANCE_X, leg: null, stage: '' });
+  t.day.giveUps++;
+}
+
+const indexes = new WeakMap();
+function byId(t, id) {
+  let index = indexes.get(t.persons);
+  if (!index || index.size !== t.persons.length) {
+    index = new Map(t.persons.map(p => [p.id, p]));
+    indexes.set(t.persons, index);
+  }
+  return index.get(id);
+}
+const wants = p => Math.sign(p.leg.floor - p.floor);
+
+// Welche Kabine kümmert sich um den Ruf einer Etage: die nächste, die noch Platz hat.
+function assignCalls(t) {
+  const owners = new Map();
+  for (const [floor, queue] of Object.entries(t.waiting)) {
+    if (!queue.length) continue;
+    let best = -1;
+    let bestCost = Infinity;
+    t.cars.forEach((car, index) => {
+      if (car.load.length >= t.config.carCapacity) return;
+      const cost = Math.abs(car.floor - Number(floor)) + (car.load.length ? 3 : 0);
+      if (cost < bestCost) { best = index; bestCost = cost; }
+    });
+    if (best >= 0) owners.set(Number(floor), best);
+  }
+  return owners;
+}
+
+function demandFloors(t, car, index, owners) {
+  const floors = new Set();
+  for (const id of car.load) floors.add(byId(t, id).leg.floor);
+  for (const [floor, owner] of owners) if (owner === index && t.waiting[floor].length) floors.add(floor);
+  return floors;
+}
+function demandAhead(t, car, index, owners, dir) {
+  if (!dir) return false;
+  for (const floor of demandFloors(t, car, index, owners)) if (Math.sign(floor - car.floor) === dir) return true;
+  return false;
+}
+const ridersAhead = (t, car, dir) => car.load.some(id => Math.sign(byId(t, id).leg.floor - car.floor) === dir);
+
+function shouldStop(t, car, index, owners) {
+  if (car.load.some(id => byId(t, id).leg.floor === car.floor)) return true;
+  const queue = t.waiting[car.floor] ?? [];
+  if (!queue.length || car.load.length >= t.config.carCapacity) return false;
+  const free = !demandAhead(t, car, index, owners, car.dir);
+  return queue.some(id => car.dir === 0 || free || wants(byId(t, id)) === car.dir);
+}
+
+function openDoors(t, car) {
+  for (const id of car.load.filter(id => byId(t, id).leg.floor === car.floor)) {
+    const p = byId(t, id);
+    p.state = 'walking';
+    p.stage = 'final';
+    p.floor = car.floor;
+    p.x = SHAFT;
+    p.timer = walkTicks(t, SHAFT - p.leg.x);
+  }
+  car.load = car.load.filter(id => byId(t, id).state === 'riding');
+
+  const queue = t.waiting[car.floor] ?? [];
+  if (car.load.length) {
+    if (!ridersAhead(t, car, car.dir)) car.dir = -car.dir;
+  } else if (queue.length) {
+    const preferred = queue.find(id => wants(byId(t, id)) === car.dir);
+    car.dir = wants(byId(t, preferred ?? queue[0]));
+  }
+  for (const id of [...queue]) {
+    if (car.load.length >= t.config.carCapacity) break;
+    const p = byId(t, id);
+    if (car.dir !== 0 && wants(p) !== car.dir) continue;
+    queue.splice(queue.indexOf(id), 1);
+    car.load.push(id);
+    p.state = 'riding';
+    const wait = t.tick - p.waitFrom;
+    t.day.boardings++;
+    t.day.waitSum += wait;
+    t.day.waitMax = Math.max(t.day.waitMax, wait);
+  }
+  car.phase = 'doors';
+  car.timer = t.config.doorTicks;
+}
+
+function stepCar(t, car, index, owners) {
+  if (car.phase === 'doors' || car.phase === 'moving') {
+    if (--car.timer > 0) return;
+    if (car.phase === 'moving') car.floor += car.dir;
+    car.phase = 'idle';
+  }
+  if (shouldStop(t, car, index, owners)) return openDoors(t, car);
+  let dir = car.dir;
+  if (!demandAhead(t, car, index, owners, dir)) {
+    if (demandAhead(t, car, index, owners, -dir)) dir = -dir;
+    else if (demandAhead(t, car, index, owners, 1)) dir = 1;
+    else if (demandAhead(t, car, index, owners, -1)) dir = -1;
+    else dir = 0;
+  }
+  car.dir = dir;
+  if (dir) {
+    car.phase = 'moving';
+    car.timer = t.config.moveTicks;
+  }
+}
+
+const roomKey = p => `${p.roomFloor}:${p.roomStart}`;
+
+// Tagesabschluss: Räume mit hohem Spitzenstress sammeln Verwarnungen, ruhige Tage heilen sie.
+function endOfDay(t) {
+  const rooms = new Map();
+  for (const p of t.persons) {
+    const room = rooms.get(roomKey(p)) ?? { floor: p.roomFloor, start: p.roomStart, kind: p.kind, sum: 0, count: 0 };
+    room.sum += p.peak;
+    room.count++;
+    rooms.set(roomKey(p), room);
+  }
+  for (const [key, room] of rooms) {
+    const mean = room.sum / room.count;
+    if (mean >= t.config.badDayStress) t.strikes[key] = (t.strikes[key] ?? 0) + 1;
+    else if (mean < t.config.badDayStress * 0.7 && t.strikes[key]) t.strikes[key]--;
+    if (!t.strikes[key]) delete t.strikes[key];
+    const strikes = t.strikes[key] ?? 0;
+    if (strikes >= t.config.maxStrikes) {
+      delete t.strikes[key];
+      t.events.push({ type: 'moveout', floor: room.floor, start: room.start, kind: room.kind });
+    } else if (strikes === t.config.maxStrikes - 1 && mean >= t.config.badDayStress) {
+      t.events.push({ type: 'warning', floor: room.floor, start: room.start, kind: room.kind });
+    }
+  }
+  for (const p of t.persons) {
+    p.lastPeak = p.peak;
+    p.peak = 0;
+  }
+}
+
+export function tick(t) {
+  t.tick++;
+  if (dayTick(t) === 0) {
+    endOfDay(t);
+    t.lastDay = t.day;
+    t.day = freshDay();
+    for (const p of t.persons) {
+      p.plan = buildPlan(t, p);
+      p.planIdx = 0;
+    }
+  }
+  for (const p of t.persons) stepPerson(t, p);
+  const owners = assignCalls(t);
+  t.cars.forEach((car, index) => stepCar(t, car, index, owners));
+  t.day.queueMax = Math.max(t.day.queueMax, Object.values(t.waiting).reduce((n, q) => n + q.length, 0));
+}
+
+export function runTicks(t, count) {
+  for (let i = 0; i < count; i++) tick(t);
+}
+
+export function summary(t, { currentDay = false } = {}) {
+  const states = {};
+  for (const p of t.persons) states[p.state] = (states[p.state] ?? 0) + 1;
+  const day = currentDay || t.day.boardings ? t.day : t.lastDay ?? t.day;
+  return {
+    persons: t.persons.length, states,
+    avgStress: t.persons.length ? t.persons.reduce((n, p) => n + p.stress, 0) / t.persons.length : 0,
+    boardings: day.boardings,
+    avgWaitMinutes: day.boardings ? day.waitSum / day.boardings / TICKS_PER_MINUTE : 0,
+    maxWaitMinutes: day.waitMax / TICKS_PER_MINUTE,
+    maxQueue: day.queueMax,
+    peakStress: day.stressMax,
+    giveUps: day.giveUps,
+    riders: t.cars.reduce((n, car) => n + car.load.length, 0),
+  };
+}
+
+export function queueOnFloor(t, floor) {
+  const queue = t.waiting[floor] ?? [];
+  const destinations = new Map();
+  let longestWait = 0;
+  for (const id of queue) {
+    const person = byId(t, id);
+    longestWait = Math.max(longestWait, t.tick - person.waitFrom);
+    const destination = person.leg.floor;
+    destinations.set(destination, (destinations.get(destination) ?? 0) + 1);
+  }
+  return {
+    waiting: queue.length,
+    longestWaitMinutes: longestWait / TICKS_PER_MINUTE,
+    destinations: [...destinations].sort(([first], [second]) => first - second),
+  };
+}
+
+// Kennzahlen für die Wirtschaft: aktuelle Schlange, mittlerer Spitzenstress (heute, gestern abgeschwächt)
+// und Zuverlässigkeit (Anteil der Lobby-Ankömmlinge, die nicht aufgegeben haben).
+export function liveStats(t) {
+  const waiting = Object.values(t.waiting).reduce((n, q) => n + q.length, 0);
+  const meanPeak = t.persons.length ?
+    t.persons.reduce((n, p) => n + Math.max(p.peak, p.lastPeak * 0.6), 0) / t.persons.length : 0;
+  const tried = t.day.tried + (t.lastDay?.tried ?? 0);
+  const giveUps = t.day.giveUps + (t.lastDay?.giveUps ?? 0);
+  return { waiting, meanPeak, reliability: tried ? 1 - giveUps / tried : 1 };
+}
+
+// Prüft die Grundregel: Jede Person ist an genau einem Ort (Wartezone, Kabine oder keins von beiden).
+export function checkInvariants(t) {
+  const queued = new Map();
+  for (const [floor, queue] of Object.entries(t.waiting)) {
+    for (const id of queue) queued.set(id, (queued.get(id) ?? 0) + 1);
+    if (queue.some(id => byId(t, id)?.floor !== Number(floor))) throw new Error(`Falsche Etage in Warteschlange ${floor}`);
+  }
+  const riding = new Map();
+  for (const car of t.cars) {
+    if (car.load.length > t.config.carCapacity) throw new Error('Kabine überladen');
+    for (const id of car.load) riding.set(id, (riding.get(id) ?? 0) + 1);
+  }
+  for (const p of t.persons) {
+    const inQueue = queued.get(p.id) ?? 0;
+    const inCar = riding.get(p.id) ?? 0;
+    if (inQueue !== (p.state === 'waiting' ? 1 : 0) || inCar !== (p.state === 'riding' ? 1 : 0)) {
+      throw new Error(`Person ${p.id} (${p.state}) ist inkonsistent verortet`);
+    }
+  }
+  for (const id of [...queued.keys(), ...riding.keys()]) if (!byId(t, id)) throw new Error(`Unbekannte Person ${id}`);
+}

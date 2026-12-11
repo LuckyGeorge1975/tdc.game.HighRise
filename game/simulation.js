@@ -19,7 +19,7 @@ export const GOALS = [
 export function newGame() {
   return {
     version: 1, cash: 42000, hour: 8, satisfaction: 76, lift: 1, queue: 0,
-    milestone: 0, speed: 1,
+    milestone: 0, speed: 1, strikes: {},
     floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }],
       [{ type: 'office', start: 6 }]],
     history: [{ hour: 8, message: 'Der Turm ist eröffnet.' }],
@@ -73,7 +73,9 @@ export function demolishRoom(state, floor, column) {
   const room = roomAt(state, floor, column);
   if (!room) return 'Wähle einen bestehenden Raum für den Abriss.';
   state.floors[floor] = state.floors[floor].filter(candidate => candidate !== room);
-  state.lastDemolition = { floor, room };
+  const key = `${floor}:${room.start}`;
+  state.lastDemolition = { floor, room, strikes: state.strikes[key] ?? 0 };
+  delete state.strikes[key];
   appendEvent(state, `${ROOM_TYPES[room.type].name} in Etage ${floor} abgerissen.`);
   return '';
 }
@@ -85,8 +87,17 @@ export function undoDemolition(state) {
   const info = ROOM_TYPES[room.type];
   if (placementProblem(state, info.width, floor, room.start)) return 'Der frühere Platz ist inzwischen bebaut.';
   state.floors[floor].push(room);
+  if (demolition.strikes) state.strikes[`${floor}:${room.start}`] = demolition.strikes;
   delete state.lastDemolition;
   appendEvent(state, `${info.name} in Etage ${floor} wiederhergestellt.`);
+  return '';
+}
+
+export function evictRoom(state, floor, column) {
+  const room = roomAt(state, floor, column);
+  if (!room) return 'Hier wohnt niemand.';
+  state.floors[floor] = state.floors[floor].filter(candidate => candidate !== room);
+  appendEvent(state, `${ROOM_TYPES[room.type].name} in Etage ${floor}: Mieter ziehen aus.`);
   return '';
 }
 
@@ -113,18 +124,26 @@ export function liftCapacity(state) {
   return [0, 22, 65, 165][state.lift];
 }
 
-export function advanceHour(state) {
+// live (optional): { waiting, meanPeak, reliability } aus der Verkehrssimulation (traffic.js).
+// Ohne live gilt das alte Stundenmodell mit abstrakter Aufzugskapazität.
+export function advanceHour(state, live) {
   state.hour++;
   const clock = state.hour % 24;
   const people = population(state);
-  const traffic = [8, 9, 17, 18].includes(clock) ? 0.94 : clock < 6 || clock > 22 ? 0.12 : 0.43;
-  state.queue = Math.min(people * 2, Math.max(0, state.queue + Math.round(people * traffic) - liftCapacity(state)));
   const cafes = state.floors.flat().filter(room => room.type === 'cafe').length;
-  const target = Math.max(22, Math.min(98, 88 + cafes * 3 - state.queue * 2));
+  let target;
+  if (live) {
+    state.queue = live.waiting;
+    target = Math.round(Math.max(22, Math.min(98, 92 + cafes * 3 - live.meanPeak * 0.9)));
+  } else {
+    const traffic = [8, 9, 17, 18].includes(clock) ? 0.94 : clock < 6 || clock > 22 ? 0.12 : 0.43;
+    state.queue = Math.min(people * 2, Math.max(0, state.queue + Math.round(people * traffic) - liftCapacity(state)));
+    target = Math.max(22, Math.min(98, 88 + cafes * 3 - state.queue * 2));
+  }
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
   const rent = state.floors.flat().reduce((total, room) => total + ROOM_TYPES[room.type].income, 0);
-  const net = Math.round(rent * (0.55 + state.satisfaction / 200)) - (state.floors.length * 3 + state.lift * 4);
+  const net = Math.round(rent * (live?.reliability ?? 1) * (0.55 + state.satisfaction / 200)) - (state.floors.length * 3 + state.lift * 4);
   state.cash += net;
   if (clock === 0) appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
 
@@ -160,6 +179,10 @@ export function loadGame(raw) {
         }
       }
     }
+    const strikes = saved.strikes;
+    saved.strikes = strikes && typeof strikes === 'object' && !Array.isArray(strikes) &&
+      Object.entries(strikes).every(([key, count]) => /^\d+:\d+$/.test(key) && Number.isInteger(count) && count >= 1 && count <= 9) ?
+      strikes : {};
     saved.history = Array.isArray(saved.history) ? saved.history.filter(event =>
       Number.isSafeInteger(event?.hour) && event.hour >= 0 && typeof event.message === 'string').slice(0, 6) : [];
     const demolition = saved.lastDemolition;
@@ -168,7 +191,11 @@ export function loadGame(raw) {
       const width = room && Object.hasOwn(ROOM_TYPES, room.type) ? ROOM_TYPES[room.type].width : 0;
       if (!Number.isInteger(floor) || floor < 1 || floor >= saved.floors.length || !width ||
           !Number.isInteger(room.start) || room.start < 0 || room.start + width > COLUMNS ||
-          (room.start <= SHAFT && room.start + width > SHAFT)) delete saved.lastDemolition;
+          (room.start <= SHAFT && room.start + width > SHAFT)) {
+        delete saved.lastDemolition;
+      } else if (!Number.isInteger(demolition.strikes) || demolition.strikes < 0 || demolition.strikes > 9) {
+        demolition.strikes = 0;
+      }
     } else {
       delete saved.lastDemolition;
     }

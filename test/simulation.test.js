@@ -26,7 +26,9 @@ test('Bau verändert Budget und Belegung erst bei einem gültigen Bauplatz', () 
 
 test('Abriss bleibt nach dem Laden rückgängig und späterer Fortschritt bleibt erhalten', () => {
   const state = newGame();
+  state.strikes['1:0'] = 2;
   assert.equal(demolishRoom(state, 1, 1), '');
+  assert.deepEqual(state.strikes, {});
   const loaded = loadGame(JSON.stringify(state));
   assert.equal(buildRoom(loaded, 'shop', 1, 3), '');
   advanceHour(loaded);
@@ -36,6 +38,7 @@ test('Abriss bleibt nach dem Laden rückgängig und späterer Fortschritt bleibt
   assert.equal(roomAt(loaded, 1, 3).type, 'shop');
   assert.equal(loaded.cash, cash);
   assert.equal(loaded.hour, hour);
+  assert.deepEqual(loaded.strikes, { '1:0': 2 });
   assert.ok(undoDemolition(loaded));
 });
 

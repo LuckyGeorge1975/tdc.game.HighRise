@@ -15,11 +15,16 @@ test('Build unter dem Pages-Pfad, Bauwerkzeuge und gespeicherter Spielstand', as
   await page.locator('#floor-build').click();
   await expect(page.locator('#floor-count')).toHaveText('4');
   await page.locator('#lift-build').click();
-  await expect(page.locator('#capacity')).toHaveText('65 Pers.');
+  await expect(page.locator('#capacity')).toHaveText('2 × 8 Plätze');
+  await expect(page.locator('.lift-car')).toHaveCount(2);
+  await page.getByText('Warteschlangen je Etage', { exact: true }).click();
+  await page.getByLabel('Etage anzeigen').selectOption({ label: 'Etage 3' });
+  await expect(page.locator('#floor-waiting')).toHaveText('0 Pers.');
+  await expect(page.locator('#floor-wait-max')).toHaveText('–');
   await page.reload();
   await expect(page.locator('#population')).toHaveText('29 Pers.');
   await expect(page.locator('#floor-count')).toHaveText('4');
-  await expect(page.locator('#capacity')).toHaveText('65 Pers.');
+  await expect(page.locator('#capacity')).toHaveText('2 × 8 Plätze');
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByRole('button', { name: /Abriss/ }).click();

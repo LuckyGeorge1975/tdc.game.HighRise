@@ -1,0 +1,231 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT } from '../game/simulation.js';
+import {
+  TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars,
+  queueOnFloor,
+} from '../game/traffic.js';
+
+function tower(floors, rooms = [['office', 0], ['office', 6], ['flat', 9]]) {
+  const game = newGame();
+  game.cash = 1e9;
+  while (game.floors.length < floors) buildFloor(game);
+  for (let floor = 1; floor < floors; floor++) {
+    game.floors[floor] = [];
+    for (const [type, column] of rooms) buildRoom(game, type, floor, column);
+  }
+  return game;
+}
+const run = (traffic, ticks, check = false) => {
+  for (let i = 0; i < ticks; i++) {
+    tick(traffic);
+    if (check) checkInvariants(traffic);
+  }
+};
+const at = (hour, minute = 0) => Math.round((hour * 60 + minute) * TICKS_PER_MINUTE);
+
+test('Gleicher Seed ergibt gleiche Tage, anderer Seed andere', () => {
+  const game = tower(6);
+  const a = createTraffic(game, { seed: 7 });
+  const b = createTraffic(game, { seed: 7 });
+  const c = createTraffic(game, { seed: 8 });
+  runTicks(a, TICKS_PER_DAY);
+  runTicks(b, TICKS_PER_DAY);
+  runTicks(c, TICKS_PER_DAY);
+  assert.deepEqual(a, b);
+  assert.notDeepEqual(summary(a), summary(c));
+});
+
+test('Der Zustand ist serialisierbar und läuft nach dem Laden identisch weiter', () => {
+  const game = tower(5);
+  const a = createTraffic(game, { seed: 3 });
+  runTicks(a, at(10));
+  const b = JSON.parse(JSON.stringify(a));
+  runTicks(a, at(5));
+  runTicks(b, at(5));
+  assert.deepEqual(a, b);
+});
+
+test('Eine Person fährt in ihr Büro, wartet dabei und geht abends wieder', () => {
+  const game = newGame();
+  game.floors[1] = [];
+  game.floors[2] = [];
+  const traffic = createTraffic(game, { seed: 1 });
+  syncPopulation(traffic, { floors: [[], [], [{ type: 'office', start: 0 }]] });
+  const person = traffic.persons[0];
+  assert.equal(person.state, 'away');
+  runTicks(traffic, at(10));
+  assert.equal(person.state, 'idle');
+  assert.equal(person.floor, 2);
+  assert.equal(person.x, 1);
+  assert.ok(traffic.day.boardings >= 1 && traffic.day.waitSum >= 0);
+  runTicks(traffic, at(20) - traffic.tick);
+  assert.equal(person.state, 'away');
+  assert.equal(person.floor, 0);
+});
+
+test('Über zwei Tage bleibt jede Person an genau einem Ort, die Kabine nie überladen', () => {
+  const traffic = createTraffic(tower(8), { seed: 5 });
+  run(traffic, 2 * TICKS_PER_DAY, true);
+  assert.ok(summary(traffic).boardings > 0);
+  assert.equal(summary(traffic, { currentDay: true }).boardings, 0);
+});
+
+test('Etagenübersicht gruppiert Ziele und zeigt die längste aktuelle Wartezeit', () => {
+  const traffic = createTraffic(tower(3, [['office', 0]]), { minute: 480 });
+  const waiting = [traffic.persons[0], traffic.persons[1], traffic.persons[8]];
+  waiting.forEach((person, index) => {
+    person.state = 'waiting';
+    person.floor = 0;
+    person.waitFrom = traffic.tick - (index + 1) * TICKS_PER_MINUTE;
+    person.leg = { floor: person.roomFloor };
+  });
+  traffic.waiting[0] = waiting.map(person => person.id);
+  checkInvariants(traffic);
+  assert.deepEqual(queueOnFloor(traffic, 0), {
+    waiting: 3, longestWaitMinutes: 3, destinations: [[1, 2], [2, 1]],
+  });
+  assert.deepEqual(queueOnFloor(traffic, 1), { waiting: 0, longestWaitMinutes: 0, destinations: [] });
+});
+
+test('Nach Dienstschluss ist niemand mehr unterwegs und keine Schlange übrig', () => {
+  const game = tower(8);
+  const traffic = createTraffic(game, { seed: 11 });
+  for (let day = 0; day < 3; day++) {
+    runTicks(traffic, (day + 1) * TICKS_PER_DAY - 1 - traffic.tick + 1 - 1);
+    assert.deepEqual(Object.values(traffic.waiting).flat(), []);
+    assert.ok(traffic.cars.every(car => car.load.length === 0));
+    for (const p of traffic.persons) {
+      assert.ok(p.state === 'idle' || p.state === 'away', `${p.kind} ${p.id}: ${p.state}`);
+      if (p.kind === 'office') assert.equal(p.state, 'away');
+    }
+    runTicks(traffic, 1);
+  }
+});
+
+test('Größere Kabinen verkürzen die Wartezeit, mehr Etagen verlängern sie', () => {
+  const measure = (floors, carCapacity) => {
+    const traffic = createTraffic(tower(floors), { seed: 2, carCapacity });
+    runTicks(traffic, TICKS_PER_DAY - 1);
+    const result = summary(traffic);
+    runTicks(traffic, 1);
+    return result;
+  };
+  const small = measure(8, 4);
+  const large = measure(8, 16);
+  assert.ok(small.avgWaitMinutes > large.avgWaitMinutes, `${small.avgWaitMinutes} vs ${large.avgWaitMinutes}`);
+  assert.ok(small.maxQueue > large.maxQueue);
+  assert.ok(measure(12, 8).avgWaitMinutes > measure(4, 8).avgWaitMinutes);
+});
+
+test('Neue Räume bekommen Personen, abgerissene verlieren sie samt Warteplatz', () => {
+  const game = tower(4);
+  const traffic = createTraffic(game, { seed: 4 });
+  const before = traffic.persons.length;
+  assert.equal(buildRoom(game, 'shop', 1, 3), '');
+  syncPopulation(traffic, game);
+  assert.equal(traffic.persons.length, before + 3);
+  assert.equal(traffic.venues.length, 1);
+  run(traffic, at(8, 30), true);
+  assert.equal(demolishRoom(game, 1, 0), '');
+  assert.equal(demolishRoom(game, 2, 6), '');
+  syncPopulation(traffic, game);
+  assert.equal(traffic.persons.length, before + 3 - 16);
+  run(traffic, at(10), true);
+  assert.ok(traffic.persons.every(p => p.roomStart !== SHAFT));
+});
+
+test('Start mitten am Tag stellt die Personen nach ihrem Tagesplan auf', () => {
+  const traffic = createTraffic(tower(4), { seed: 9, minute: 11 * 60 });
+  const states = summary(traffic).states;
+  assert.ok(states.idle > 0 && states.away > 0);
+  assert.ok(traffic.persons.filter(p => p.kind === 'office').every(p => p.state === 'idle' && p.floor > 0));
+  run(traffic, at(24, 0), true);
+});
+
+const dayMeasure = (floors, options) => {
+  const traffic = createTraffic(tower(floors), { seed: 2, ...options });
+  runTicks(traffic, TICKS_PER_DAY - 1);
+  const result = summary(traffic);
+  runTicks(traffic, 1);
+  return { traffic, ...result };
+};
+
+test('Mehrere Kabinen verkürzen die Wartezeit und halten die Regeln ein', () => {
+  const one = dayMeasure(10, { cars: 1 });
+  const three = dayMeasure(10, { cars: 3 });
+  assert.ok(three.avgWaitMinutes < one.avgWaitMinutes / 2, `${three.avgWaitMinutes} vs ${one.avgWaitMinutes}`);
+  const traffic = createTraffic(tower(10), { seed: 6, cars: 3 });
+  run(traffic, TICKS_PER_DAY, true);
+  assert.ok(traffic.cars.every(car => car.floor >= 0 && car.floor < 10));
+});
+
+test('Kabinen lassen sich im Betrieb nachrüsten', () => {
+  const traffic = createTraffic(tower(6), { seed: 3 });
+  run(traffic, at(7), true);
+  setCars(traffic, 3);
+  assert.equal(traffic.cars.length, 3);
+  assert.equal(traffic.config.cars, 3);
+  run(traffic, at(6), true);
+});
+
+test('Wer in der Lobby zu lange wartet, gibt auf; ein ausreichender Aufzug verhindert das', () => {
+  const crowded = dayMeasure(12, { cars: 1 });
+  assert.ok(crowded.giveUps > 0);
+  assert.ok(liveStats(crowded.traffic).reliability < 1);
+  const fine = dayMeasure(12, { cars: 3 });
+  assert.equal(fine.giveUps, 0);
+  assert.equal(liveStats(fine.traffic).reliability, 1);
+});
+
+test('Dauerhaft überlastete Räume warnen, dann ziehen die Mieter aus', () => {
+  const game = tower(12);
+  const traffic = createTraffic(game, { seed: 2, cars: 1 });
+  const events = [];
+  for (let day = 0; day < 6; day++) {
+    runTicks(traffic, TICKS_PER_DAY);
+    const fresh = traffic.events.splice(0);
+    events.push(...fresh);
+    for (const event of fresh) if (event.type === 'moveout') evictRoom(game, event.floor, event.start);
+    syncPopulation(traffic, game);
+    checkInvariants(traffic);
+  }
+  assert.ok(events.some(event => event.type === 'warning'));
+  const moved = events.filter(event => event.type === 'moveout');
+  assert.ok(moved.length > 0);
+  assert.ok(game.floors.flat().length < 11 * 3);
+  assert.equal(new Set(moved.map(event => `${event.floor}:${event.start}`)).size, moved.length, 'kein Raum zieht zweimal aus');
+});
+
+test('Ein ruhiger Turm bekommt keine Verwarnungen', () => {
+  const traffic = createTraffic(tower(6), { seed: 2, cars: 2 });
+  runTicks(traffic, 4 * TICKS_PER_DAY);
+  assert.deepEqual(traffic.events, []);
+  assert.deepEqual(traffic.strikes, {});
+});
+
+test('Wirtschaft nutzt die Verkehrsdaten: Stau senkt Zufriedenheit und Einnahmen', () => {
+  const income = live => {
+    const game = tower(6);
+    game.satisfaction = 76;
+    const before = game.cash;
+    advanceHour(game, live);
+    return { game, gain: game.cash - before };
+  };
+  const calm = income({ waiting: 0, meanPeak: 0, reliability: 1 });
+  const jammed = income({ waiting: 40, meanPeak: 100, reliability: 0.5 });
+  assert.equal(jammed.game.queue, 40);
+  assert.ok(jammed.game.satisfaction < calm.game.satisfaction);
+  assert.ok(jammed.gain < calm.gain);
+  assert.ok(Number.isInteger(jammed.game.satisfaction));
+});
+
+test('Verwarnungen überstehen das Speichern, kaputte Einträge werden verworfen', () => {
+  const game = newGame();
+  game.strikes = { '1:0': 2 };
+  assert.deepEqual(loadGame(JSON.stringify(game)).strikes, { '1:0': 2 });
+  game.strikes = { x: 1 };
+  assert.deepEqual(loadGame(JSON.stringify(game)).strikes, {});
+  delete game.strikes;
+  assert.deepEqual(loadGame(JSON.stringify(game)).strikes, {});
+});
