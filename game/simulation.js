@@ -17,10 +17,12 @@ export const VISIT_RATE = { office: 0.8, flat: 0.35, hotel: 0.5 };
 
 // Läden, Cafés und Restaurants leben von Kundschaft aus dem Haus: Ihre Miete wird mit dem Anteil
 // ihrer Besucherplätze gewichtet, den die übrigen Räume tatsächlich füllen können (0 bis 1).
-export function venueDemand(state) {
+export function venueDemand(state, plannedType) {
   let supply = 0;
   let capacity = 0;
-  for (const room of state.floors.flat()) {
+  const rooms = state.floors.flat();
+  if (plannedType) rooms.push({ type: plannedType });
+  for (const room of rooms) {
     const info = ROOM_TYPES[room.type];
     if (info.visitors) capacity += info.visitors;
     else supply += info.people * (VISIT_RATE[room.type] ?? 0);
@@ -105,7 +107,9 @@ export function demolishRoom(state, floor, column) {
   if (!room) return 'Wähle einen bestehenden Raum für den Abriss.';
   state.floors[floor] = state.floors[floor].filter(candidate => candidate !== room);
   const key = `${floor}:${room.start}`;
-  state.lastDemolition = { floor, room, strikes: state.strikes[key] ?? 0 };
+  const refund = Math.floor(ROOM_TYPES[room.type].cost / 2);
+  state.cash += refund;
+  state.lastDemolition = { floor, room, strikes: state.strikes[key] ?? 0, refund };
   delete state.strikes[key];
   appendEvent(state, `${ROOM_TYPES[room.type].name} in Etage ${floor} abgerissen.`);
   return '';
@@ -114,9 +118,11 @@ export function demolishRoom(state, floor, column) {
 export function undoDemolition(state) {
   const demolition = state.lastDemolition;
   if (!demolition) return 'Es gibt keinen Abriss zum Rückgängigmachen.';
-  const { floor, room } = demolition;
+  const { floor, room, refund = 0 } = demolition;
   const info = ROOM_TYPES[room.type];
   if (placementProblem(state, info.width, floor, room.start)) return 'Der frühere Platz ist inzwischen bebaut.';
+  if (refund > 0 && state.cash < refund) return 'Das Budget reicht für die Rückzahlung der Abrissgutschrift nicht aus.';
+  state.cash -= refund;
   state.floors[floor].push(room);
   if (demolition.strikes) state.strikes[`${floor}:${room.start}`] = demolition.strikes;
   delete state.lastDemolition;
@@ -155,6 +161,14 @@ export function liftCapacity(state) {
   return [0, 22, 65, 165][state.lift];
 }
 
+export function hourlyNet(state, reliability = 1) {
+  const demand = venueDemand(state);
+  const rent = state.floors.flat().reduce((total, room) =>
+    total + ROOM_TYPES[room.type].income * (ROOM_TYPES[room.type].visitors ? demand : 1), 0);
+  return Math.round(rent * reliability * (0.55 + state.satisfaction / 200)) -
+    (state.floors.length * 3 + state.lift * 4);
+}
+
 // live (optional): { waiting, meanPeak, reliability } aus der Verkehrssimulation (traffic.js).
 // Ohne live gilt das alte Stundenmodell mit abstrakter Aufzugskapazität.
 export function advanceHour(state, live) {
@@ -173,11 +187,7 @@ export function advanceHour(state, live) {
   }
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
-  const demand = venueDemand(state);
-  const rent = state.floors.flat().reduce((total, room) =>
-    total + ROOM_TYPES[room.type].income * (ROOM_TYPES[room.type].visitors ? demand : 1), 0);
-  const net = Math.round(rent * (live?.reliability ?? 1) * (0.55 + state.satisfaction / 200)) - (state.floors.length * 3 + state.lift * 4);
-  state.cash += net;
+  state.cash += hourlyNet(state, live?.reliability);
   if (clock === 0) appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
 
   const goal = GOALS[state.milestone];
@@ -230,6 +240,7 @@ export function loadGame(raw) {
       } else if (!Number.isInteger(demolition.strikes) || demolition.strikes < 0 || demolition.strikes > 9) {
         demolition.strikes = 0;
       }
+      if (!Number.isSafeInteger(demolition.refund) || demolition.refund < 0) delete demolition.refund;
     } else {
       delete saved.lastDemolition;
     }

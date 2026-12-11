@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, liftCapacity, advanceHour, unlockedBy, venueDemand, evictRoom,
+  upgradeLift, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -28,7 +28,10 @@ test('Bau verändert Budget und Belegung erst bei einem gültigen Bauplatz', () 
 test('Abriss bleibt nach dem Laden rückgängig und späterer Fortschritt bleibt erhalten', () => {
   const state = newGame();
   state.strikes['1:0'] = 2;
+  const startingCash = state.cash;
   assert.equal(demolishRoom(state, 1, 1), '');
+  const refund = Math.floor(ROOM_TYPES.office.cost / 2);
+  assert.equal(state.cash, startingCash + refund);
   assert.deepEqual(state.strikes, {});
   const loaded = loadGame(JSON.stringify(state));
   assert.equal(buildRoom(loaded, 'shop', 1, 3), '');
@@ -37,10 +40,36 @@ test('Abriss bleibt nach dem Laden rückgängig und späterer Fortschritt bleibt
   assert.equal(undoDemolition(loaded), '');
   assert.equal(roomAt(loaded, 1, 1).type, 'office');
   assert.equal(roomAt(loaded, 1, 3).type, 'shop');
-  assert.equal(loaded.cash, cash);
+  assert.equal(loaded.cash, cash - refund);
   assert.equal(loaded.hour, hour);
   assert.deepEqual(loaded.strikes, { '1:0': 2 });
   assert.ok(undoDemolition(loaded));
+});
+
+test('Abrissgutschriften machen einen alten, unrentablen Ladenturm wieder ausbaufähig', () => {
+  const state = blockTower(5, [['shop', 0], ['shop', 2], ['shop', 6], ['shop', 8], ['shop', 10]]);
+  state.cash = 2000;
+  const loaded = loadGame(JSON.stringify(state));
+  assert.ok(hourlyNet(loaded) < 0);
+  assert.ok(buildRoom(loaded, 'flat', 2, 0));
+  assert.equal(demolishRoom(loaded, 2, 0), '');
+  assert.equal(demolishRoom(loaded, 2, 2), '');
+  assert.equal(loaded.cash, 4800);
+  assert.equal(buildRoom(loaded, 'flat', 2, 0), '');
+  assert.ok(hourlyNet(loaded) > 0);
+});
+
+test('Eine verbrauchte Gutschrift kann erst bei ausreichendem Budget zurückgezahlt werden', () => {
+  const state = newGame();
+  assert.equal(demolishRoom(state, 1, 0), '');
+  state.cash = 0;
+  assert.match(undoDemolition(state), /Rückzahlung/);
+  assert.equal(roomAt(state, 1, 0), undefined);
+  assert.equal(state.cash, 0);
+  delete state.lastDemolition.refund;
+  const legacy = loadGame(JSON.stringify(state));
+  assert.equal(undoDemolition(legacy), '');
+  assert.equal(legacy.cash, 0);
 });
 
 test('Abriss rückgängig überschreibt keinen Neubau auf demselben Platz', () => {
@@ -205,6 +234,13 @@ test('Gastronomie lebt von der Kundschaft im Haus: ohne Besucher keine Miete, mi
   assert.equal(venueDemand(supplied), 1);
   const scarce = blockTower(6, [['office', 0], ['cafe', 6], ['cafe', 9]]);
   assert.ok(venueDemand(scarce) < 1 && venueDemand(scarce) > 0);
+  const before = structuredClone(scarce);
+  const planned = venueDemand(scarce, 'restaurant');
+  assert.deepEqual(scarce, before);
+  assert.equal(buildRoom(scarce, 'restaurant', 1, 9), 'Dieser Bereich ist bereits bebaut.');
+  assert.equal(buildFloor(scarce), '');
+  assert.equal(buildRoom(scarce, 'restaurant', 6, 0), '');
+  assert.equal(venueDemand(scarce), planned);
 });
 
 test('Wirtschaftsrichtwerte: Büro-Gastro-Blöcke bringen je Feld ähnlich viel wie ein reiner Büroturm', () => {

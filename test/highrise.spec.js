@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { ROOM_TYPES, newGame } from '../game/simulation.js';
-import { createTraffic, tick, TICKS_PER_HOUR } from '../game/traffic.js';
+import { ROOM_TYPES, buildRoom, newGame } from '../game/simulation.js';
+import { createTraffic, tick, TICKS_PER_HOUR, TICKS_PER_MINUTE } from '../game/traffic.js';
 
 test('Build unter dem Pages-Pfad, Bauwerkzeuge und gespeicherter Spielstand', async ({ page }) => {
   const errors = [];
@@ -53,6 +53,11 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     await page.getByRole('button', { name: 'Pause', exact: true }).tap();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     expect(await page.locator('.operations').evaluate(panel => panel.scrollWidth)).toBeLessThanOrEqual(296);
+    await expect(page.locator('.cell.build-start').first()).toBeInViewport({ ratio: 0.5 });
+    await expect(page.locator('#goal-title')).toBeInViewport();
+    await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
+    const sheet = page.getByRole('dialog', { name: 'Bauen' });
+    await expect(sheet).toBeVisible();
     for (const price of await page.locator('.construction .tool b').all()) {
       const bounds = await price.boundingBox();
       const card = await price.locator('..').boundingBox();
@@ -68,6 +73,7 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     }
 
     await page.locator('#build-list button').first().tap();
+    await expect(sheet).toBeHidden();
     await expect(page.locator('#current-tool')).toContainText('Büro');
     await page.getByRole('button', { name: /Etage 2, Feld 5/ }).tap();
     const feedback = page.getByRole('status');
@@ -95,9 +101,32 @@ test('Schmales Fenster und Bau mit der Tastatur', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('Bauwerkzeug abgewählt.');
 });
 
+test('Raumdetails sind per Touch erreichbar und erhalten das gewählte Bauwerkzeug', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
+  try {
+    const game = { ...newGame(), speed: 0 };
+    buildRoom(game, 'shop', 2, 0);
+    game.strikes['2:0'] = 2;
+    await page.addInitScript(saved => localStorage.setItem('highrise.save.v1', saved), JSON.stringify(game));
+    await page.goto('./');
+    const room = page.getByRole('button', { name: 'Etage 2, Feld 2, Laden' });
+    await room.tap();
+    const details = page.getByRole('dialog', { name: 'Laden · Etage 2' });
+    await expect(details).toBeVisible();
+    await expect(details.locator('#room-people')).toHaveText('3 Pers.');
+    await expect(details.locator('#room-rent')).toHaveText('17 €/h');
+    await expect(details.locator('#room-forecast')).toHaveText('17 €/h');
+    await expect(details.locator('#room-warning')).toContainText('2 von 3 Verwarnungen');
+    await details.getByRole('button', { name: 'Raumdetails schließen' }).tap();
+    await expect(room).toBeFocused();
+    await expect(page.locator('#current-tool')).toContainText('Büro');
+  } finally { await page.close(); }
+});
+
 test('Restaurantname und Sperrhinweis überlappen sich bei 375 Pixeln nicht', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');
+  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
   const card = page.getByRole('button', { name: /^Restaurant / });
   await expect(card).toBeDisabled();
   await expect(card.locator('b')).toHaveText('Gesperrt');
@@ -111,6 +140,28 @@ test('Restaurantname und Sperrhinweis überlappen sich bei 375 Pixeln nicht', as
     const price = textBounds('b');
     return name.right <= price.left || name.bottom <= price.top;
   })).toBe(true);
+});
+
+test('Der mobile Einstieg führt vom Dachbau bis zur ersten Stadtprämie', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.clock.install();
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.locator('#viewport')).toBeInViewport({ ratio: 0.7 });
+  await expect(page.locator('#goal-next')).toContainText('2 Stockwerke');
+  await expect(page.locator('#hourly-net')).toContainText('/h netto');
+  for (const floor of [3, 4]) {
+    await page.getByRole('button', { name: '+ Stockwerk · 6.000 €', exact: true }).click();
+    const start = page.getByRole('button', { name: `Etage ${floor}, Feld 1, freies Feld`, exact: true });
+    await expect(start).toHaveClass(/build-start/);
+    await start.click();
+  }
+  await expect(page.locator('#goal-next')).toHaveText('Setze das Spiel fort, um die Prämie zu erhalten.');
+  await page.getByRole('button', { name: 'Normales Tempo', exact: true }).click();
+  await page.clock.runFor(4600);
+  await expect(page.locator('#goal-title')).toHaveText('Ein neues Stadtviertel');
+  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Café / })).toBeEnabled();
 });
 
 test('Der Verkehr setzt eine laufende Aufzugfahrt nach dem Neuladen fort', async ({ page }) => {
@@ -137,6 +188,55 @@ test('Der Verkehr setzt eine laufende Aufzugfahrt nach dem Neuladen fort', async
   expect(await savedTick()).toBe(traffic.tick);
   await page.reload();
   expect(await savedTick()).toBeGreaterThan(traffic.tick);
+});
+
+test('Eine Kabine bleibt im normalen Tempo sichtbar zwischen den Etagen und hält bei Pause an', async ({ page }) => {
+  const game = { ...newGame(), hour: 0, speed: 0 };
+  const traffic = createTraffic(game, { seed: 9 });
+  Object.assign(traffic.cars[0], { floor: 0, dir: 1, phase: 'moving', timer: 1 });
+  await page.addInitScript(saved => {
+    localStorage.setItem('highrise.save.v1', saved);
+  }, JSON.stringify({ ...game, traffic }));
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
+  await page.goto('./');
+
+  const car = page.locator('.lift-car').first();
+  const y = () => car.evaluate(el => parseFloat(el.style.getPropertyValue('--car-y')));
+  const lower = await y();
+  await page.getByRole('button', { name: 'Normales Tempo', exact: true }).evaluate(button => button.click());
+  await page.clock.runFor(64);
+  const between = await y();
+  expect(between - lower).toBeGreaterThan(8);
+  expect(between - lower).toBeLessThan(35);
+  await page.getByRole('button', { name: 'Pause', exact: true }).evaluate(button => button.click());
+  await page.clock.runFor(200);
+  expect(await y()).toBe(between);
+  await page.getByRole('button', { name: 'Normales Tempo', exact: true }).evaluate(button => button.click());
+  await page.clock.runFor(180);
+  expect(await y() - lower).toBeGreaterThan(55);
+});
+
+test('Aktive Wartung zeigt nach dem Laden die verbleibenden Kabinen und die genaue Uhrzeit', async ({ page }) => {
+  const game = { ...newGame(), lift: 2, hour: 13, speed: 0 };
+  const traffic = createTraffic(game, { minute: 13 * 60 + 46, cars: game.lift });
+  traffic.cars[1].service = { from: traffic.tick - TICKS_PER_HOUR, until: traffic.tick + TICKS_PER_MINUTE };
+  await page.addInitScript(saved => {
+    if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+  }, JSON.stringify({ ...game, traffic }));
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
+  await page.goto('./');
+  await page.reload();
+  await expect(page.locator('#lift-service')).toHaveText('Kabine 2 bis 13:47 in Wartung');
+  await expect(page.locator('#capacity')).toHaveText('1 von 2 in Betrieb');
+  await page.getByRole('button', { name: 'Normales Tempo', exact: true }).evaluate(button => button.click());
+  await page.clock.runFor(250);
+  await expect(page.locator('#lift-service')).toBeHidden();
+  await expect(page.locator('#capacity')).toHaveText('2 × 8 Plätze');
+  await expect(page.locator('#message')).toHaveText('Kabine 2 ist wieder in Betrieb.');
 });
 
 test('Der Tab holt die Zeit einmalig nach und respektiert die Spielpause', async ({ page }) => {
