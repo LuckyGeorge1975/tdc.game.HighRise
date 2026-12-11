@@ -34,7 +34,8 @@
     <div class="layout">
       <aside class="panel construction" aria-labelledby="construction-title">
         <h2 id="construction-title"><span data-icon="hammer"></span>Bauen</h2>
-        <div class="build-list" id="build-list"></div>
+        <div class="build-list" id="build-list" role="group" aria-label="Räume" aria-describedby="room-rent-note"></div>
+        <p id="room-rent-note">Basismiete pro Spielstunde. Zufriedenheit und Aufzugsverkehr beeinflussen die Einnahmen.</p>
         <div class="build-actions">
           <button type="button" id="floor-build" class="tool"><span class="tool-icon utility" data-icon="layers"></span><span class="tool-copy"><strong>Stockwerk</strong><small>Über dem Dach</small></span><b id="floor-price"></b></button>
           <button type="button" id="lift-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Aufzug</strong><small id="lift-label"></small></span><b id="lift-price"></b></button>

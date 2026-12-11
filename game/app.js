@@ -50,8 +50,12 @@ function startTraffic() {  // nach Laden oder Neustart: Verkehr passend zur Spie
 for (const [type, info] of Object.entries(ROOM_TYPES)) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'tool';
-  button.innerHTML = `<span class="tool-icon ${type}" data-icon="${info.icon}"></span><span class="tool-copy"><strong>${info.name}</strong><small></small></span><b></b>`;
+  button.className = 'tool room-tool';
+  button.innerHTML = `
+    <span class="tool-icon ${type}" data-icon="${info.icon}"></span>
+    <span class="tool-copy"><strong>${info.name}</strong><small></small></span>
+    <b></b>
+    <span class="room-stats">${numbers.format(info.people)} Pers. · ${money(info.income)}/h</span>`;
   button.addEventListener('click', () => selectTool(type));
   byId('build-list').append(button);
   roomButtons.set(type, button);
