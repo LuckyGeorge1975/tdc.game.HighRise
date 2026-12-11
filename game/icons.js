@@ -16,6 +16,8 @@ const paths = {
   flat: 'M3 19V9l9-6 9 6v10zm6 0v-7h6v7',
   shop: 'M4 10V6l2-3h12l2 3v4M3 10h18m-16 0v11h14V10m-9 11v-6h4v6',
   cafe: 'M4 8h13v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zm13 1h2a2 2 0 0 1 0 4h-2M3 21h18M8 3v2m4-2v2',
+  restaurant: 'M7 3v7M4 3v5a3 3 0 0 0 6 0V3M7 11v10m10 0V3c-2.5 1.2-3.5 4-3.5 8H17',
+  hotel: 'M3 19V6m0 9h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6M7.5 12.5h.01',
   close: 'm6 6 12 12M18 6 6 18',
 };
 

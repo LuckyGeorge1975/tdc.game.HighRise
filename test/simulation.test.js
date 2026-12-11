@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, liftCapacity, advanceHour,
+  upgradeLift, liftCapacity, advanceHour, unlockedBy,
 } from '../game/simulation.js';
 
 test('Bau verändert Budget und Belegung erst bei einem gültigen Bauplatz', () => {
@@ -110,4 +110,21 @@ test('Spielstände lassen sich laden, ungültige Raster fallen auf einen neuen T
   for (const raw of [null, '{}', '{', '{"version":0}']) assert.deepEqual(loadGame(raw), newGame());
   state.floors[1].push({ type: 'office', start: 5 });
   assert.deepEqual(loadGame(JSON.stringify(state)), newGame());
+});
+
+test('Restaurant und Hotel werden erst durch spätere Stadtziele frei und nennen das nötige Ziel', () => {
+  const state = newGame();
+  state.cash = 1e6;
+  while (state.floors.length < 4) buildFloor(state);
+  assert.match(buildRoom(state, 'restaurant', 3, 0), new RegExp(GOALS[1].title));
+  assert.match(buildRoom(state, 'hotel', 3, 0), new RegExp(GOALS[2].title));
+  assert.deepEqual(unlockedBy(1), ['Café']);
+  assert.deepEqual(unlockedBy(2), ['Restaurant']);
+  assert.deepEqual(unlockedBy(3), ['Hotel']);
+  state.milestone = 2;
+  assert.equal(buildRoom(state, 'restaurant', 3, 0), '');
+  assert.ok(buildRoom(state, 'hotel', 3, 6));
+  state.milestone = 3;
+  assert.equal(buildRoom(state, 'hotel', 3, 6), '');
+  assert.deepEqual(loadGame(JSON.stringify(state)), state);
 });

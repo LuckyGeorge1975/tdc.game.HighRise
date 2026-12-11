@@ -35,7 +35,7 @@ Richtwerte (Seed 1, 3 Räume je Etage): 8 Etagen mit 1 Kabine laufen ruhig, 12 E
 3. **Altes Stundenmodell** (`liftCapacity`, `else`-Zweig in `advanceHour`) ist nur noch für Tests da. Entweder entfernen und die Tests auf `live` umstellen oder bewusst behalten.
 4. **Hintergrund-Tabs pausieren das Spiel** (requestAnimationFrame). Gewünscht wäre ein begrenzter Nachlauf beim Zurückkehren.
 5. **Express-/Lokalzonen, zweiter Schacht, Treppen, Sky-Lobby** sind nicht umgesetzt. Der Schacht liegt fest auf Spalte `SHAFT`.
-6. **Neue Raumtypen** (Hotel, Restaurant) fehlen. Läden und Cafés haben nur Personal; Kundschaft kommt aus Büros und Wohnungen (Mittag, Abend).
+6. **Raumtypen:** Restaurant (frei nach Ziel 2) und Hotel (frei nach Ziel 3) sind umgesetzt, dazu ein viertes Stadtziel (16 Etagen). Hotelgäste reisen 7–10:30 ab und 14–18 Uhr an, Restaurants ziehen Mittags- und Abendgäste an (Gewichtung `VENUE_WEIGHTS` in `traffic.js`). Offen: Läden und Cafés haben nur Personal. Das Hotel ist wirtschaftlich stark (Einnahmen je Person etwa doppelt so hoch wie im Büro, kaum Aufzuglast) und braucht ggf. Balancing.
 7. **Balancing der Wirtschaft:** Alle Räume amortisieren sich nach ca. 180–220 Spielstunden, der Aufzugsausbau kostet 9.000/18.000 €. Mit `npm run traffic` gegen die Einnahmen abgleichen.
 8. **Mobile Ansicht:** Das Layout wurde bei 320 und 390 Pixeln geprüft. Die animierten Figuren sind klein. Im Aufzugsverkehr stehen pro Etage die Wartenden, ihre Ziele und die längste aktuelle Wartezeit.
 9. **Barrierefreiheit:** Die Personen-Ebene ist `aria-hidden`. Die Verkehrskennzahlen stehen im Panel „Aufzugsverkehr“. Bei reduzierter Bewegung springen die Figuren und Kabinen zwischen ihrer Position pro Tick.

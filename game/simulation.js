@@ -9,12 +9,22 @@ export const ROOM_TYPES = {
   flat: { name: 'Wohnung', width: 3, cost: 3800, income: 19, people: 5, icon: 'flat', tag: 'Wohnen', available: 1 },
   shop: { name: 'Laden', width: 2, cost: 2800, income: 17, people: 3, icon: 'shop', tag: 'Handel', available: 1 },
   cafe: { name: 'Café', width: 2, cost: 5200, income: 30, people: 4, icon: 'cafe', tag: 'Freizeit', available: 2 },
+  restaurant: { name: 'Restaurant', width: 3, cost: 9000, income: 46, people: 5, icon: 'restaurant', tag: 'Gastro', available: 3 },
+  hotel: { name: 'Hotel', width: 3, cost: 7500, income: 38, people: 6, icon: 'hotel', tag: 'Gäste', available: 4 },
 };
+// Räume, die den Turm angenehmer machen (heben die Zufriedenheit).
+export const AMENITIES = ['cafe', 'restaurant'];
 export const GOALS = [
   { title: 'Ein belebtes Haus', floors: 5, population: 35, satisfaction: 65, reward: 8000 },
   { title: 'Ein neues Stadtviertel', floors: 9, population: 85, satisfaction: 72, reward: 16000 },
   { title: 'Über den Dächern', floors: 14, population: 145, satisfaction: 78, reward: 30000 },
+  { title: 'Wahrzeichen der Stadt', floors: 16, population: 260, satisfaction: 80, reward: 60000 },
 ];
+
+// Räume, die mit dem Abschluss des angegebenen Ziels (Anzahl erreichter Ziele) frei werden.
+export function unlockedBy(milestone) {
+  return Object.values(ROOM_TYPES).filter(room => room.available === milestone + 1).map(room => room.name);
+}
 
 export function newGame() {
   return {
@@ -42,7 +52,7 @@ export function roomAt(state, floor, column) {
 export function roomProblem(state, type, floor, column) {
   if (!Object.hasOwn(ROOM_TYPES, type) || !Number.isInteger(column) || !Number.isInteger(floor)) return 'Wähle einen gültigen Bauplatz.';
   const room = ROOM_TYPES[type];
-  if (state.milestone + 1 < room.available) return 'Schließe zuerst das erste Stadtziel ab.';
+  if (state.milestone + 1 < room.available) return `Schließe zuerst das Stadtziel „${GOALS[room.available - 2].title}“ ab.`;
   const problem = placementProblem(state, room.width, floor, column);
   if (problem) return problem;
   if (state.cash < room.cost) return 'Das Baubudget reicht nicht aus.';
@@ -130,7 +140,7 @@ export function advanceHour(state, live) {
   state.hour++;
   const clock = state.hour % 24;
   const people = population(state);
-  const cafes = state.floors.flat().filter(room => room.type === 'cafe').length;
+  const cafes = state.floors.flat().filter(room => AMENITIES.includes(room.type)).length;
   let target;
   if (live) {
     state.queue = live.waiting;
@@ -151,7 +161,8 @@ export function advanceHour(state, live) {
   if (goal && state.floors.length >= goal.floors && people >= goal.population && state.satisfaction >= goal.satisfaction) {
     state.cash += goal.reward;
     state.milestone++;
-    appendEvent(state, `Stadtziel erreicht · ${goal.title}${state.milestone === 1 ? ' · Café freigeschaltet' : ''}`);
+    const unlocked = unlockedBy(state.milestone);
+    appendEvent(state, `Stadtziel erreicht · ${goal.title}${unlocked.length ? ` · ${unlocked.join(', ')} freigeschaltet` : ''}`);
   }
 }
 

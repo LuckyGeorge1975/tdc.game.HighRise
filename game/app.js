@@ -2,7 +2,7 @@ import { drawIcons } from './icons.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
-  upgradeLift, advanceHour, demolishRoom, undoDemolition, evictRoom, appendEvent,
+  upgradeLift, advanceHour, unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, createTraffic, syncPopulation, setCars, liveStats, queueOnFloor,
@@ -92,7 +92,7 @@ function updateTools() {
     const locked = state.milestone + 1 < info.available;
     button.disabled = locked;
     button.setAttribute('aria-pressed', String(selected === type));
-    button.querySelector('small').textContent = locked ? 'Nach erstem Ziel' : `${info.tag} · ${info.width} Felder`;
+    button.querySelector('small').textContent = locked ? `Ziel ${info.available - 1} nötig` : `${info.tag} · ${info.width} Felder`;
     button.querySelector('b').textContent = locked ? 'Gesperrt' : money(info.cost);
   }
   byId('floor-build').disabled = state.floors.length >= MAX_FLOORS;
@@ -343,7 +343,10 @@ function advanceClock() {
   if (traffic.tick % TICKS_PER_HOUR !== 0) return;
   const previousGoal = state.milestone;
   advanceHour(state, liveStats(traffic));
-  if (state.milestone !== previousGoal) announce(`Stadtziel erreicht · ${GOALS[previousGoal].title}`);
+  if (state.milestone !== previousGoal) {
+    const unlocked = unlockedBy(state.milestone);
+    announce(`Stadtziel erreicht · ${GOALS[previousGoal].title}${unlocked.length ? ` · ${unlocked.join(', ')} freigeschaltet` : ''}`);
+  }
   updateHud();
   updateTools();
   save();

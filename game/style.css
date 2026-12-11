@@ -93,6 +93,8 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .tool-icon.flat { background: #2c4948; color: #a7e5d6; }
 .tool-icon.shop { background: #554332; color: #f9cb94; }
 .tool-icon.cafe { background: #483548; color: #e6b6df; }
+.tool-icon.restaurant { background: #50352e; color: #f4a98e; }
+.tool-icon.hotel { background: #3a3a5c; color: #c3c0ff; }
 .tool-icon.utility { background: #303b48; color: #c3d2e0; }
 .tool-copy { display: grid; gap: 2px; min-width: 0; }
 .tool-copy strong { font-size: 12px; }
@@ -194,12 +196,17 @@ kbd { border: 1px solid #4d5b68; border-radius: 3px; padding: 0 3px; color: var(
 .flat { --room-light: #e8bc83; --room-dark: #a57757; }
 .shop { --room-light: #d7a47a; --room-dark: #965e50; }
 .cafe { --room-light: #c693ac; --room-dark: #845b78; }
+.restaurant { --room-light: #d98a6f; --room-dark: #8a4a3d; }
+.hotel { --room-light: #a39ee0; --room-dark: #58538f; }
 .interior i { position: relative; height: 11px; width: 20%; background: #355769; border-top: 3px solid #cee4e6; box-shadow: 2px 2px #202d36; }
 .office .interior i::before { content: ''; position: absolute; width: 70%; height: 9px; bottom: 100%; left: 15%; background: #244467; border: 1px solid #a9ccd9; }
 .flat .interior i { width: 29%; background: #6b8375; border-top-color: #d1d1a6; border-radius: 3px 3px 0 0; }
 .flat .interior i:first-child { width: 10%; height: 19px; background: #785043; border-color: #f9df97; }
 .shop .interior i { width: 24%; height: 18px; border-top-color: #ffdfa2; background: repeating-linear-gradient(0deg, #875f5d 0 4px, #c69779 4px 6px); }
 .cafe .interior i { border-top-color: #e5b29f; background: #704e65; }
+.restaurant .interior i { width: 22%; height: 11px; border-top-color: #ffd7b0; background: #f0e2cf; border-radius: 6px 6px 0 0; }
+.hotel .interior i { width: 28%; height: 13px; border-top-color: #ddd9ff; background: #e9e6ff; border-radius: 3px 3px 0 0; }
+.hotel .interior i:first-child { width: 9%; height: 22px; background: #433f78; border-color: #bbb6ff; }
 .shaft { z-index: 1; display: grid; place-items: center; background: repeating-linear-gradient(90deg, #273b49 0 4px, #40586a 4px 5px); border-inline: 2px solid #7790a3; }
 .lift-car {
   position: absolute; z-index: 1; pointer-events: none; left: calc(42.4% + var(--i, 0) * 6.9% / var(--n, 1)); bottom: 0;
@@ -216,7 +223,8 @@ kbd { border: 1px solid #4d5b68; border-radius: 3px; padding: 0 3px; color: var(
 .people i[hidden] { display: none; }
 .people i[data-kind="office"] { background: #6fa8ff; }
 .people i[data-kind="flat"] { background: #ff8fb0; }
-.people i[data-kind="shop"], .people i[data-kind="cafe"] { background: #7be07b; }
+.people i[data-kind="shop"], .people i[data-kind="cafe"], .people i[data-kind="restaurant"] { background: #7be07b; }
+.people i[data-kind="hotel"] { background: #ffd54f; }
 .people i[data-state="walking"] { opacity: 1; }
 .people i[data-state="waiting"] {
   opacity: 1; box-shadow: 0 0 0 1.5px #0e192c;
@@ -291,6 +299,11 @@ dialog p { color: var(--muted); font-size: 14px; line-height: 1.55; }
   .scene { min-width: 0; padding: 28px 15px 20px 34px; }
   .operations { grid-template-columns: 1fr 1fr; }
   .operations .activity { grid-column: span 2; border-left: 0; border-top: 1px solid var(--line); }
+}
+@media (365px < width <= 420px) {
+  .room-tool { grid-template-columns: 30px minmax(0, 1fr); gap: 2px 6px; }
+  .room-tool .tool-icon { grid-row: span 2; }
+  .room-tool b { grid-column: 2; margin-left: 0; }
 }
 @media (max-width: 365px) {
   .brand { gap: 5px; }
