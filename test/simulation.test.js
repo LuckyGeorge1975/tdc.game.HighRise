@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, SHAFT,
+  COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, liftCapacity, advanceHour, unlockedBy,
+  upgradeLift, liftCapacity, advanceHour, unlockedBy, evictRoom,
 } from '../game/simulation.js';
+import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
 test('Bau verändert Budget und Belegung erst bei einem gültigen Bauplatz', () => {
   const state = newGame();
@@ -129,11 +130,51 @@ test('Restaurant und Hotel werden erst durch spätere Stadtziele frei und nennen
   assert.deepEqual(loadGame(JSON.stringify(state)), state);
 });
 
-test('Wirtschaftsrichtwerte: Hotel bleibt zwischen Büro und Gastronomie und amortisiert sich nicht schneller als ein Büro', () => {
+test('Hotel-Basismiete pro Feld liegt zwischen Büro und Restaurant', () => {
   const perCell = type => ROOM_TYPES[type].income / ROOM_TYPES[type].width;
-  const payback = type => ROOM_TYPES[type].cost / ROOM_TYPES[type].income;
   assert.ok(perCell('hotel') > perCell('office'));
   assert.ok(perCell('hotel') <= perCell('office') * 1.35);
   assert.ok(perCell('hotel') < perCell('restaurant'));
-  assert.ok(payback('hotel') >= payback('office'));
+});
+
+function towerPayback(type, cars, seed) {
+  const startingCash = 1_000_000;
+  const floors = 12;
+  const warmupHours = 24;
+  const measurementHours = 6 * 24;
+  const state = { ...newGame(), cash: startingCash, hour: 0, floors: [[]], milestone: GOALS.length };
+  while (state.floors.length < floors) assert.equal(buildFloor(state), '');
+  while (state.lift < cars) assert.equal(upgradeLift(state), '');
+  for (let floor = 1; floor < floors; floor++) {
+    for (const column of [0, 6, 9]) assert.equal(buildRoom(state, type, floor, column), '');
+  }
+  const investment = startingCash - state.cash;
+  const traffic = createTraffic(state, { seed, cars, strikes: state.strikes });
+
+  function runHours(hours) {
+    for (let i = 0; i < hours; i++) {
+      runTicks(traffic, TICKS_PER_HOUR);
+      const moveouts = traffic.events.splice(0).filter(event => event.type === 'moveout');
+      for (const { floor, start } of moveouts) assert.equal(evictRoom(state, floor, start), '');
+      if (moveouts.length) syncPopulation(traffic, state);
+      advanceHour(state, liveStats(traffic));
+    }
+  }
+
+  runHours(warmupHours);
+  const cashAfterWarmup = state.cash;
+  runHours(measurementHours);
+  const profit = state.cash - cashAfterWarmup;
+  return profit > 0 ? investment * measurementHours / profit : Infinity;
+}
+
+test('Im 12-Etagen-Vergleich amortisiert sich der Hotelturm nicht schneller als der Büroturm', t => {
+  for (const seed of [1, 9]) {
+    const cars = Array.from({ length: MAX_LIFT }, (_, index) => index + 1);
+    const hotel = Math.min(...cars.map(count => towerPayback('hotel', count, seed)));
+    const office = Math.min(...cars.map(count => towerPayback('office', count, seed)));
+    t.diagnostic(`Seed ${seed}: schnellster Hotelturm ${hotel.toFixed(1)} h, schnellster Büroturm ${office.toFixed(1)} h`);
+    assert.ok(Number.isFinite(hotel) && Number.isFinite(office));
+    assert.ok(hotel >= office, `Seed ${seed}: Der Hotelturm amortisiert sich schneller als der Büroturm.`);
+  }
 });

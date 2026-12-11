@@ -10,7 +10,7 @@ export const ROOM_TYPES = {
   shop: { name: 'Laden', width: 2, cost: 2800, income: 17, people: 3, icon: 'shop', tag: 'Handel', available: 1 },
   cafe: { name: 'Café', width: 2, cost: 5200, income: 30, people: 4, icon: 'cafe', tag: 'Freizeit', available: 2 },
   restaurant: { name: 'Restaurant', width: 3, cost: 9000, income: 46, people: 5, icon: 'restaurant', tag: 'Gastro', available: 3 },
-  hotel: { name: 'Hotel', width: 3, cost: 6500, income: 30, people: 6, icon: 'hotel', tag: 'Gäste', available: 4 },
+  hotel: { name: 'Hotel', width: 3, cost: 10800, income: 30, people: 6, icon: 'hotel', tag: 'Gäste', available: 4 },
 };
 // Räume, die den Turm angenehmer machen (heben die Zufriedenheit).
 export const AMENITIES = ['cafe', 'restaurant'];
