@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, liftCapacity, advanceHour, unlockedBy, evictRoom,
+  upgradeLift, liftCapacity, advanceHour, unlockedBy, venueDemand, evictRoom,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -176,5 +176,48 @@ test('Im 12-Etagen-Vergleich amortisiert sich der Hotelturm nicht schneller als 
     t.diagnostic(`Seed ${seed}: schnellster Hotelturm ${hotel.toFixed(1)} h, schnellster Büroturm ${office.toFixed(1)} h`);
     assert.ok(Number.isFinite(hotel) && Number.isFinite(office));
     assert.ok(hotel >= office, `Seed ${seed}: Der Hotelturm amortisiert sich schneller als der Büroturm.`);
+  }
+});
+
+function blockTower(floors, mix) {
+  const state = newGame();
+  state.cash = 1e9;
+  state.milestone = GOALS.length;
+  while (state.floors.length < floors) buildFloor(state);
+  state.floors = state.floors.map(() => []);
+  state.floors.forEach((floor, level) => {
+    if (level > 0) mix.forEach(([type, column]) => buildRoom(state, type, level, column));
+  });
+  return state;
+}
+const hourlyRent = state => {
+  const before = state.cash;
+  advanceHour(state, { waiting: 0, meanPeak: 0, reliability: 1 });
+  return state.cash - before + state.floors.length * 3 + state.lift * 4;
+};
+
+test('Gastronomie lebt von der Kundschaft im Haus: ohne Besucher keine Miete, mit genug Büros volle Miete', () => {
+  const venuesOnly = blockTower(6, [['cafe', 0], ['restaurant', 6]]);
+  assert.equal(venueDemand(venuesOnly), 0);
+  assert.equal(hourlyRent(venuesOnly), 0);
+  assert.equal(venueDemand(newGame()), 1);
+  const supplied = blockTower(6, [['office', 0], ['office', 6], ['shop', 9]]);
+  assert.equal(venueDemand(supplied), 1);
+  const scarce = blockTower(6, [['office', 0], ['cafe', 6], ['cafe', 9]]);
+  assert.ok(venueDemand(scarce) < 1 && venueDemand(scarce) > 0);
+});
+
+test('Wirtschaftsrichtwerte: Büro-Gastro-Blöcke bringen je Feld ähnlich viel wie ein reiner Büroturm', () => {
+  // je Etage dieselben 11 nutzbaren Felder, Mietsumme je Spielstunde ohne Zufriedenheitseffekt
+  const perCell = state => {
+    const cells = state.floors.flat().reduce((n, room) => n + ROOM_TYPES[room.type].width, 0);
+    return hourlyRent(state) / cells;
+  };
+  const offices = perCell(blockTower(8, [['office', 0], ['office', 6], ['office', 9]]));
+  const cafes = perCell(blockTower(8, [['office', 0], ['office', 6], ['office', 9], ['cafe', 3]]));
+  const restaurants = perCell(blockTower(8, [['office', 0], ['office', 6], ['restaurant', 9]]));
+  for (const value of [cafes, restaurants]) {
+    assert.ok(value > offices * 0.9, `${value} vs ${offices}`);
+    assert.ok(value < offices * 1.3, `${value} vs ${offices}`);
   }
 });
