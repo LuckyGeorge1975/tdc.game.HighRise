@@ -99,6 +99,13 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .tool-copy small, .tool b { font-size: 10px; color: var(--muted); }
 .tool b { margin-left: auto; white-space: nowrap; font-family: ui-monospace, monospace; color: var(--accent); }
 .tool:disabled b { color: var(--muted); }
+.room-tool { display: grid; grid-template-columns: 30px minmax(0, 1fr) max-content; row-gap: 4px; }
+.room-stats {
+  grid-column: 1 / -1; padding-top: 4px; border-top: 1px solid #72879a42;
+  color: var(--teal); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.room-tool:disabled .room-stats { color: var(--muted); }
+#room-rent-note { margin: 8px 3px 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .build-note { margin: 13px 3px 0; color: var(--muted); font-size: 11px; line-height: 1.65; }
 kbd { border: 1px solid #4d5b68; border-radius: 3px; padding: 0 3px; color: var(--text); }
 

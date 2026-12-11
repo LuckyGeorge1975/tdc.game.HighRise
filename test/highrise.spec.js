@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { ROOM_TYPES } from '../game/simulation.js';
 
 test('Build unter dem Pages-Pfad, Bauwerkzeuge und gespeicherter Spielstand', async ({ page }) => {
   const errors = [];
@@ -55,6 +56,14 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
       const bounds = await price.boundingBox();
       const card = await price.locator('..').boundingBox();
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(card.x + card.width);
+    }
+    const rooms = page.getByRole('group', { name: 'Räume' });
+    await expect(rooms).toHaveAccessibleDescription(/Basismiete pro Spielstunde/);
+    for (const { name, people, income } of Object.values(ROOM_TYPES)) {
+      const card = rooms.getByRole('button', { name: new RegExp(`^${name} `) });
+      const stats = card.locator('.room-stats');
+      await expect(stats).toHaveText(`${people} Pers. · ${income} €/h`);
+      expect(await stats.evaluate(row => row.scrollWidth <= row.clientWidth)).toBe(true);
     }
 
     await page.locator('#build-list button').first().tap();
