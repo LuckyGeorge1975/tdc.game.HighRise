@@ -2,8 +2,11 @@ import { drawIcons } from './icons.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
-  upgradeLift, liftCapacity, advanceHour, demolishRoom,
+  upgradeLift, advanceHour, demolishRoom, evictRoom, appendEvent,
 } from './simulation.js';
+import {
+  TICKS_PER_HOUR, createTraffic, syncPopulation, setCars, liveStats, tick as trafficTick, summary as trafficSummary,
+} from './traffic.js';
 
 const byId = id => document.getElementById(id);
 const numbers = new Intl.NumberFormat('de-DE');
@@ -14,6 +17,7 @@ const grid = byId('tower-grid');
 const viewport = byId('viewport');
 const roomButtons = new Map();
 const speedButtons = document.querySelectorAll('[data-speed]');
+const HOUR_MS = 4200;                 // Echtzeit je Spielstunde bei Tempo 1
 let state = newGame();
 try {
   state = loadGame(localStorage.getItem(saveKey));
@@ -23,7 +27,16 @@ try {
 let selected = 'office';
 let focusCell = { floor: 2, column: 0 };
 let preview = [];
-let timer;
+let traffic;
+let liftCars = [];
+const peopleLayer = document.createElement('div');
+peopleLayer.className = 'people';
+peopleLayer.setAttribute('aria-hidden', 'true');
+const dots = new Map();
+
+function startTraffic() {  // nach Laden oder Neustart: Verkehr passend zur Spielstunde
+  traffic = createTraffic(state, { seed: state.hour + 1, minute: state.hour * 60, cars: state.lift, strikes: state.strikes });
+}
 
 for (const [type, info] of Object.entries(ROOM_TYPES)) {
   const button = document.createElement('button');
@@ -85,15 +98,8 @@ function updateHud() {
   byId('population').textContent = `${numbers.format(people)} Pers.`;
   byId('satisfaction').textContent = `${state.satisfaction} %`;
   byId('floor-count').textContent = state.floors.length;
-  byId('queue').textContent = `${state.queue} Pers.`;
-  byId('queue').classList.toggle('warning', state.queue > 0);
-  byId('capacity').textContent = `${liftCapacity(state)} Pers.`;
+  byId('capacity').textContent = `${state.lift} × ${traffic.config.carCapacity} Plätze`;
   byId('drawing-caption').textContent = `SCHNITT A–A · ${COLUMNS} BAUFELDER`;
-  const top = state.floors.length - 1;
-  const stops = Math.max(0, state.hour - 8);
-  const phase = stops % (2 * top || 1);
-  const liftFloor = state.hour % 24 < 6 ? 0 : Math.min(phase, 2 * top - phase);
-  grid.style.setProperty('--lift-floor', liftFloor);
   for (const button of speedButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === state.speed));
 
   const goal = GOALS[state.milestone];
@@ -163,10 +169,9 @@ function drawTower() {
     rows.push(row);
   }
   clearPreview();
-  const liftCar = document.createElement('span');
-  liftCar.className = 'lift-car';
-  liftCar.setAttribute('aria-hidden', 'true');
-  grid.replaceChildren(...rows, liftCar);
+  liftCars = [];
+  grid.replaceChildren(...rows, peopleLayer);
+  ensureCars();
   byId('rooftop').innerHTML = '<span class="roof-fixture" aria-hidden="true"></span>';
   if (state.floors.length < MAX_FLOORS) {
     const roof = document.createElement('button');
@@ -181,6 +186,9 @@ function drawTower() {
 function finishAction(result, success) {
   announce(result || success, Boolean(result));
   if (result) return false;
+  syncPopulation(traffic, state);
+  setCars(traffic, state.lift);
+  ensureCars();
   updateTools();
   updateHud();
   save();
@@ -264,22 +272,130 @@ byId('floor-build').addEventListener('click', addFloor);
 byId('lift-build').addEventListener('click', () => finishAction(upgradeLift(state), 'Aufzug ausgebaut.'));
 byId('demolish').addEventListener('click', () => selectTool(selected === 'demolish' ? null : 'demolish'));
 
-function startTimer() {
-  clearInterval(timer);
-  if (!state.speed) return;
-  timer = setInterval(() => {
-    const previousGoal = state.milestone;
-    advanceHour(state);
-    if (state.milestone !== previousGoal) announce(`Stadtziel erreicht · ${GOALS[previousGoal].title}`);
-    updateHud();
-    updateTools();
-    save();
-  }, 4200 / state.speed);
+// Eine Uhr für alles: Der Verkehr läuft in Ticks, jede volle Spielstunde zählt die Wirtschaft weiter.
+function handleTrafficEvents() {
+  let rebuilt = false;
+  for (const { type, floor, start, kind } of traffic.events.splice(0)) {
+    const name = ROOM_TYPES[kind].name;
+    if (type === 'warning') {
+      appendEvent(state, `${name} in Etage ${floor}: Mieter drohen mit dem Auszug.`);
+      announce(`${name} in Etage ${floor}: Mieter drohen mit dem Auszug. Baue mehr Aufzüge.`, true);
+    } else if (!evictRoom(state, floor, start)) {
+      announce(`${name} in Etage ${floor} geräumt: Die Mieter sind wegen des Aufzugs ausgezogen.`, true);
+      rebuilt = true;
+    }
+  }
+  if (!rebuilt) return;
+  syncPopulation(traffic, state);
+  drawTower();
+  updateTools();
+}
+
+function advanceClock() {
+  trafficTick(traffic);
+  handleTrafficEvents();
+  if (traffic.tick % TICKS_PER_HOUR !== 0) return;
+  const previousGoal = state.milestone;
+  advanceHour(state, liveStats(traffic));
+  if (state.milestone !== previousGoal) announce(`Stadtziel erreicht · ${GOALS[previousGoal].title}`);
+  updateHud();
+  updateTools();
+  save();
+}
+
+// Bodenhöhe einer Etage in px über der Unterkante des Rasters (61 px je Etage, 4 px Deckenstärke).
+function surface(floor) {
+  const at = level => 61 * Math.max(0, level) + 4;
+  const low = Math.floor(floor);
+  return at(low) + (at(low + 1) - at(low)) * (floor - low);
+}
+
+function personPosition(p, alpha, queueIndex) {
+  if (p.state === 'waiting') return Math.max(0, SHAFT - 0.7 - 0.25 * queueIndex);
+  if (p.state === 'walking') {
+    const target = p.stage === 'toShaft' ? SHAFT : p.leg.x;
+    const remaining = Math.min(Math.abs(p.x - target), Math.max(0, p.timer - alpha) * traffic.config.cellsPerTick);
+    return target - Math.sign(target - p.x) * remaining;
+  }
+  return p.x + (((p.id * 37) % 9) - 4) * 0.1;
+}
+
+function ensureCars() {
+  while (liftCars.length < traffic.cars.length) {
+    const car = document.createElement('span');
+    car.className = 'lift-car';
+    car.setAttribute('aria-hidden', 'true');
+    grid.insertBefore(car, peopleLayer);
+    liftCars.push(car);
+  }
+  liftCars.forEach((car, index) => {
+    car.style.setProperty('--i', index);
+    car.style.setProperty('--n', liftCars.length);
+  });
+}
+
+function renderTraffic(alpha) {
+  traffic.cars.forEach((car, index) => {
+    const carFloor = car.floor + (car.phase === 'moving' ? car.dir * alpha : 0);
+    liftCars[index].style.setProperty('--car-y', `${surface(carFloor)}px`);
+    liftCars[index].textContent = car.load.length || '';
+  });
+  const alive = new Set();
+  for (const p of traffic.persons) {
+    alive.add(p.id);
+    let dot = dots.get(p.id);
+    const visible = p.state !== 'away' && p.state !== 'riding';
+    if (!dot && !visible) continue;
+    if (!dot) {
+      dot = document.createElement('i');
+      dots.set(p.id, dot);
+      peopleLayer.append(dot);
+    }
+    dot.hidden = !visible;
+    if (!visible) continue;
+    const index = p.state === 'waiting' ? traffic.waiting[p.floor].indexOf(p.id) : 0;
+    dot.style.left = `${((personPosition(p, alpha, index) + 0.5) / COLUMNS * 100).toFixed(2)}%`;
+    dot.style.bottom = `${surface(p.floor)}px`;
+    dot.dataset.state = p.state;
+    dot.dataset.kind = p.kind;
+    dot.style.setProperty('--stress', Math.round(p.stress));
+  }
+  for (const [id, dot] of dots) if (!alive.has(id)) { dot.remove(); dots.delete(id); }
+}
+
+let trafficInfoFrame = 0;
+function updateTrafficInfo() {
+  const info = trafficSummary(traffic);
+  const waiting = info.states.waiting ?? 0;
+  byId('queue').textContent = `${waiting} Pers.`;
+  byId('queue').classList.toggle('warning', waiting > 0);
+  byId('riders').textContent = `${info.riders} / ${traffic.cars.length * traffic.config.carCapacity}`;
+  byId('give-ups').textContent = `${info.giveUps} Pers.`;
+  const atRisk = Object.keys(traffic.strikes).length;
+  byId('at-risk').textContent = atRisk ? `${atRisk} Räume` : 'keine';
+  byId('at-risk').classList.toggle('warning', atRisk > 0);
+  byId('wait-avg').textContent = info.boardings ? `${info.avgWaitMinutes.toFixed(1).replace('.', ',')} min` : '–';
+  byId('in-tower').textContent = `${(info.states.idle ?? 0) + (info.states.walking ?? 0) + waiting + (info.states.riding ?? 0)} Pers.`;
+}
+
+let lastFrame = 0;
+let carry = 0;
+function frame(now) {
+  const elapsed = Math.min(now - (lastFrame || now), 250);
+  lastFrame = now;
+  if (state.speed) {
+    carry += elapsed * state.speed * TICKS_PER_HOUR / HOUR_MS;
+    const ticks = Math.floor(carry);
+    carry -= ticks;
+    for (let i = 0; i < ticks; i++) advanceClock();
+  }
+  renderTraffic(state.speed ? carry : 0);
+  if (++trafficInfoFrame % 6 === 0) updateTrafficInfo();
+  requestAnimationFrame(frame);
 }
 for (const button of speedButtons) {
   button.addEventListener('click', () => {
     state.speed = Number(button.dataset.speed);
-    startTimer();
     updateHud();
     save();
   });
@@ -293,19 +409,23 @@ document.addEventListener('keydown', event => {
 byId('reset').addEventListener('click', () => {
   if (!window.confirm('Deinen lokalen Spielstand löschen und einen neuen Turm starten?')) return;
   state = newGame();
+  startTraffic();
+  for (const dot of dots.values()) dot.remove();
+  dots.clear();
   focusCell = { floor: 2, column: 0 };
   help.close();
   drawTower();
   updateHud();
   selectTool('office');
   save();
-  startTimer();
 });
 
 focusCell.floor = Math.max(1, Math.min(focusCell.floor, state.floors.length - 1));
+startTraffic();
 drawTower();
 updateHud();
 selectTool('office');
 save();
-startTimer();
+updateTrafficInfo();
+requestAnimationFrame(frame);
 viewport.scrollTop = viewport.scrollHeight;
