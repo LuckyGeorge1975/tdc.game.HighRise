@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT } from '../game/simulation.js';
 import {
-  TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars,
+  TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
   queueOnFloor, restoreTraffic, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
 } from '../game/traffic.js';
 
@@ -220,7 +220,7 @@ test('Dauerhaft überlastete Räume warnen, dann ziehen die Mieter aus', () => {
 test('Ein ruhiger Turm bekommt keine Verwarnungen', () => {
   const traffic = createTraffic(tower(6), { seed: 2, cars: 2 });
   runTicks(traffic, 4 * TICKS_PER_DAY);
-  assert.deepEqual(traffic.events, []);
+  assert.deepEqual(traffic.events.filter(event => event.type === 'warning' || event.type === 'moveout'), []);
   assert.deepEqual(traffic.strikes, {});
 });
 
@@ -317,4 +317,58 @@ test('Restaurantpersonal arbeitet bis in den späten Abend, Gäste besuchen das 
     for (const p of again.persons) if (p.kind === 'office' && p.state === 'idle' && p.floor === 1) visits.add(p.id);
   }
   assert.ok(visits.size > 0, 'Büropersonal geht zum Mittagessen ins Restaurant');
+});
+
+test('Eine Kabine in Wartung liefert ihre Fahrgäste aus, nimmt keine neuen an und parkt', () => {
+  const traffic = createTraffic(tower(10), { seed: 3, cars: 2, serviceChance: 0 });
+  run(traffic, at(7), true);
+  const car = traffic.cars[1];
+  car.service = { from: traffic.tick + 1, until: traffic.tick + 1 + at(4) };
+  run(traffic, at(1), true);
+  assert.ok(inService(traffic, car));
+  assert.equal(car.load.length, 0);
+  const parked = car.floor;
+  run(traffic, at(2), true);
+  assert.equal(car.floor, parked, 'geparkt');
+  assert.equal(car.phase, 'idle');
+  assert.ok(traffic.cars[0].floor !== 0 || traffic.cars[0].load.length || traffic.cars[0].phase !== 'idle' || traffic.day.boardings > 0);
+  const types = traffic.events.map(event => event.type);
+  assert.ok(types.includes('service'));
+  run(traffic, at(2) + 1, true);
+  assert.ok(!car.service);
+  assert.ok(traffic.events.some(event => event.type === 'service-end'));
+  run(traffic, at(6), true);
+  assert.ok(traffic.day.boardings > 0);
+});
+
+test('Ein Ausfall verlängert die Wartezeit, mit einer Kabine gibt es keine Wartung', () => {
+  const measure = service => {
+    const traffic = createTraffic(tower(10), { seed: 3, cars: 2, serviceChance: 0 });
+    if (service) traffic.cars[1].service = { from: at(8), until: at(15) };
+    runTicks(traffic, TICKS_PER_DAY - 1);
+    return summary(traffic);
+  };
+  assert.ok(measure(true).avgWaitMinutes > measure(false).avgWaitMinutes);
+  const single = createTraffic(tower(6), { seed: 1, cars: 1, serviceChance: 1 });
+  runTicks(single, 5 * TICKS_PER_DAY);
+  assert.ok(single.cars.every(car => !car.service));
+  assert.ok(single.events.every(event => event.type !== 'service'));
+  const pair = createTraffic(tower(6), { seed: 1, cars: 2, serviceChance: 1 });
+  runTicks(pair, 3 * TICKS_PER_DAY);
+  assert.ok(pair.events.some(event => event.type === 'service'));
+});
+
+test('Ein laufender Wartungsausfall übersteht Speichern und Laden, kaputte Werte werden abgelehnt', () => {
+  const game = tower(6);
+  const traffic = createTraffic(game, { seed: 3, cars: 2, serviceChance: 0 });
+  run(traffic, at(9));
+  traffic.cars[1].service = { from: traffic.tick, until: traffic.tick + at(3) };
+  game.hour = Math.floor(traffic.tick / TICKS_PER_MINUTE / 60);
+  game.lift = 2;
+  const saved = JSON.parse(JSON.stringify(traffic));
+  const restored = restoreTraffic(game, saved);
+  assert.ok(restored);
+  assert.deepEqual(restored.cars[1].service, traffic.cars[1].service);
+  saved.cars[1].service = { from: 10, until: 5 };
+  assert.equal(restoreTraffic(game, saved), null);
 });
