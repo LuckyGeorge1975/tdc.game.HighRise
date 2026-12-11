@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT } from '../game/simulation.js';
 import {
   TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars,
-  queueOnFloor, restoreTraffic,
+  queueOnFloor, restoreTraffic, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
 } from '../game/traffic.js';
 
 function tower(floors, rooms = [['office', 0], ['office', 6], ['flat', 9]]) {
@@ -23,6 +23,14 @@ const run = (traffic, ticks, check = false) => {
   }
 };
 const at = (hour, minute = 0) => Math.round((hour * 60 + minute) * TICKS_PER_MINUTE);
+
+test('Verstrichene Zeit berücksichtigt das Spieltempo und die Grenze des Nachlaufs', () => {
+  assert.equal(elapsedTrafficTicks(4200, 1), TICKS_PER_HOUR);
+  assert.equal(elapsedTrafficTicks(1400, 3), TICKS_PER_HOUR);
+  assert.equal(elapsedTrafficTicks(60000, 0, MAX_CATCH_UP_TICKS), 0);
+  assert.equal(elapsedTrafficTicks(-20, 1), 0);
+  assert.equal(elapsedTrafficTicks(60000, 3, MAX_CATCH_UP_TICKS), 3 * TICKS_PER_HOUR);
+});
 
 test('Gleicher Seed ergibt gleiche Tage, anderer Seed andere', () => {
   const game = tower(6);

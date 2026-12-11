@@ -5,7 +5,8 @@ import {
   upgradeLift, advanceHour, unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
 } from './simulation.js';
 import {
-  TICKS_PER_HOUR, createTraffic, restoreTraffic, syncPopulation, setCars, liveStats, queueOnFloor,
+  TICKS_PER_HOUR, MAX_CATCH_UP_TICKS, elapsedTrafficTicks, createTraffic, restoreTraffic,
+  syncPopulation, setCars, liveStats, queueOnFloor,
   tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
 
@@ -23,7 +24,7 @@ const trafficFloor = byId('traffic-floor');
 const roomButtons = new Map();
 const speedButtons = document.querySelectorAll('[data-speed]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const HOUR_MS = 4200;                 // Echtzeit je Spielstunde bei Tempo 1
+const MAX_FRAME_MS = 250;
 let state = newGame();
 try {
   state = loadGame(localStorage.getItem(saveKey));
@@ -38,6 +39,8 @@ let savedTrafficTick;
 let liftCars = [];
 let landings = [];
 let carry = 0;
+let lastFrame = null;
+let hiddenSince = null;
 const peopleLayer = document.createElement('div');
 peopleLayer.className = 'people';
 peopleLayer.setAttribute('aria-hidden', 'true');
@@ -48,6 +51,8 @@ function startTraffic() {
     createTraffic(state, { seed: state.hour + 1, minute: state.hour * 60, cars: state.lift, strikes: state.strikes });
   delete state.traffic;
   carry = 0;
+  lastFrame = null;
+  hiddenSince = null;
 }
 
 for (const [type, info] of Object.entries(ROOM_TYPES)) {
@@ -79,11 +84,6 @@ function save() {
 function saveTrafficProgress() {
   if (traffic.tick !== savedTrafficTick) save();
 }
-
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) saveTrafficProgress();
-});
-window.addEventListener('pagehide', saveTrafficProgress);
 
 function announce(message, error = false) {
   const status = byId('message');
@@ -454,20 +454,56 @@ function updateFloorTraffic() {
 floorTraffic.addEventListener('toggle', updateFloorTraffic);
 trafficFloor.addEventListener('change', updateFloorTraffic);
 
-let lastFrame = 0;
-function frame(now) {
-  const elapsed = Math.min(now - (lastFrame || now), 250);
+function advanceElapsed(elapsed, speed, maxTicks) {
+  carry += elapsedTrafficTicks(elapsed, speed, maxTicks);
+  const ticks = Math.floor(carry);
+  carry -= ticks;
+  for (let i = 0; i < ticks; i++) advanceClock();
+}
+
+function suspendClock() {
+  if (hiddenSince !== null) return;
+  const now = performance.now();
+  if (lastFrame !== null && state.speed) {
+    advanceElapsed(Math.min(now - lastFrame, MAX_FRAME_MS), state.speed);
+  }
+  hiddenSince = { time: Date.now(), speed: state.speed };
+  lastFrame = null;
+  saveTrafficProgress();
+}
+
+function resumeClock() {
+  if (document.hidden || hiddenSince === null) return;
+  const { time, speed } = hiddenSince;
+  const now = performance.now();
+  hiddenSince = null;
   lastFrame = now;
-  if (state.speed) {
-    carry += elapsed * state.speed * TICKS_PER_HOUR / HOUR_MS;
-    const ticks = Math.floor(carry);
-    carry -= ticks;
-    for (let i = 0; i < ticks; i++) advanceClock();
-    renderTraffic(carry);
-    if (++trafficInfoFrame % 6 === 0) updateTrafficInfo();
+  if (!speed || !state.speed) return;
+  advanceElapsed(Date.now() - time, speed, MAX_CATCH_UP_TICKS);
+  renderTraffic(carry);
+  updateTrafficInfo();
+  saveTrafficProgress();
+}
+
+function frame(now) {
+  if (hiddenSince === null && !document.hidden) {
+    const elapsed = Math.min(now - (lastFrame ?? now), MAX_FRAME_MS);
+    lastFrame = now;
+    if (state.speed) {
+      advanceElapsed(elapsed, state.speed);
+      renderTraffic(carry);
+      if (++trafficInfoFrame % 6 === 0) updateTrafficInfo();
+    }
   }
   requestAnimationFrame(frame);
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) suspendClock();
+  else resumeClock();
+});
+window.addEventListener('pagehide', suspendClock);
+window.addEventListener('pageshow', resumeClock);
+
 for (const button of speedButtons) {
   button.addEventListener('click', () => {
     state.speed = Number(button.dataset.speed);
@@ -505,5 +541,6 @@ updateHud();
 selectTool('office');
 save();
 updateTrafficInfo();
+if (document.hidden) suspendClock();
 requestAnimationFrame(frame);
 viewport.scrollTop = viewport.scrollHeight;
