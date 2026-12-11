@@ -25,6 +25,7 @@ Zusammenspiel: `traffic.js` liest nur `state.floors` und liefert über `liveStat
 - Eine Warteschlange je Etage, Kabinen im selben Schacht (`state.lift` = Anzahl Kabinen, je 8 Plätze). Ruf wird der nächsten Kabine mit Platz zugeordnet (`assignCalls`), Fahrt nach SCAN-Prinzip.
 - Stress: wächst beim Warten und in voller Kabine, sinkt in Ruhe. Wer in der Lobby ab 70 wartet, geht wieder („Absprung“, kostet Zuverlässigkeit).
 - Tagesabschluss (`endOfDay`): mittlerer Spitzenstress eines Raums ≥ 75 = Verwarnung. Drei in Folge: Mieter ziehen aus (`evictRoom`). Ruhige Tage heilen eine Verwarnung. Verwarnungen stehen in `state.strikes` und werden gespeichert.
+- Wartung: Ab zwei Kabinen fällt mit 35 % Wahrscheinlichkeit pro Tag (`serviceChance`) eine Kabine für 3–5 Stunden zwischen 9 und 15 Uhr aus (`car.service = {from, until}`, Events `service` und `service-end`). Sie liefert Fahrgäste aus, nimmt keine neuen an und parkt; mit nur einer Kabine gibt es keine Wartung. Eine zweite oder dritte Kabine ist damit auch Ausfallsicherheit. In 12-Etagen-Türmen mit 2 Kabinen steigt der Spitzenstress an Ausfalltagen auf bis zu 75, Absprünge gab es in 10 Testtagen keine.
 - `app.js` verarbeitet `traffic.events` (`warning`, `moveout`) in `handleTrafficEvents`.
 
 Richtwerte (Seed 1, 3 Räume je Etage): 8 Etagen mit 1 Kabine laufen ruhig, 12 Etagen brauchen 2 Kabinen, 16 Etagen sind mit 3 Kabinen grenzwertig.

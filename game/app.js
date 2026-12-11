@@ -6,7 +6,7 @@ import {
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, MAX_CATCH_UP_TICKS, elapsedTrafficTicks, createTraffic, restoreTraffic,
-  syncPopulation, setCars, liveStats, queueOnFloor,
+  syncPopulation, setCars, liveStats, inService, queueOnFloor,
   tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
 
@@ -332,7 +332,18 @@ byId('undo-demolition').addEventListener('click', () => {
 // Eine Uhr für alles: Der Verkehr läuft in Ticks, jede volle Spielstunde zählt die Wirtschaft weiter.
 function handleTrafficEvents() {
   let rebuilt = false;
-  for (const { type, floor, start, kind } of traffic.events.splice(0)) {
+  for (const { type, floor, start, kind, car, until } of traffic.events.splice(0)) {
+    if (type === 'service') {
+      const message = `Wartung: Kabine ${car} fällt bis ${hourLabel(Math.floor(until / TICKS_PER_HOUR))} aus.`;
+      appendEvent(state, message);
+      announce(message, true);
+      continue;
+    }
+    if (type === 'service-end') {
+      appendEvent(state, `Kabine ${car} ist wieder in Betrieb.`);
+      announce(`Kabine ${car} ist wieder in Betrieb.`);
+      continue;
+    }
     const name = ROOM_TYPES[kind].name;
     if (type === 'warning') {
       appendEvent(state, `${name} in Etage ${floor}: Mieter drohen mit dem Auszug.`);
@@ -402,6 +413,7 @@ function renderTraffic(alpha) {
     const carFloor = car.floor + (car.phase === 'moving' ? car.dir * alpha : 0);
     liftCars[index].style.setProperty('--car-y', `${surface(carFloor)}px`);
     liftCars[index].textContent = car.load.length || '';
+    liftCars[index].classList.toggle('service', inService(traffic, car));
   });
   const alive = new Set();
   for (const p of traffic.persons) {

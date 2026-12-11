@@ -22,6 +22,7 @@ export const DEFAULTS = {
   cars: 1,          // Anzahl Kabinen im Schacht
   giveUpStress: 70, // Wartende in der Lobby geben ab diesem Stress auf und gehen
   badDayStress: 75, // Raum mit diesem mittleren Spitzenstress hat einen schlechten Tag
+  serviceChance: 0.35, // Wahrscheinlichkeit je Tag, dass eine Kabine zur Wartung ausfällt (ab 2 Kabinen)
   maxStrikes: 3,    // so viele schlechte Tage in Folge, dann ziehen die Mieter aus
 };
 const minutes = m => m * TICKS_PER_MINUTE;
@@ -117,7 +118,9 @@ export function restoreTraffic(game, saved) {
         !['idle', 'doors', 'moving'].includes(car.phase) ||
         (car.phase === 'moving' && (!car.dir || !validFloor(car.floor + car.dir))) ||
         !isIntegerBetween(car.timer, 0, Math.max(DEFAULTS.moveTicks, DEFAULTS.doorTicks)) ||
-        !Array.isArray(car.load)) return null;
+        !Array.isArray(car.load) ||
+        (car.service !== undefined && !(isIntegerBetween(car.service?.from, 0, Number.MAX_SAFE_INTEGER) &&
+          isIntegerBetween(car.service.until, car.service.from + 1, Number.MAX_SAFE_INTEGER)))) return null;
   }
 
   const restored = {
@@ -302,6 +305,9 @@ function byId(t, id) {
 const wants = p => Math.sign(p.leg.floor - p.floor);
 
 // Welche Kabine kümmert sich um den Ruf einer Etage: die nächste, die noch Platz hat.
+// Kabine in Wartung: nimmt keine neuen Fahrgäste an, liefert aus und parkt dann.
+export const inService = (t, car) => Boolean(car.service) && t.tick >= car.service.from && t.tick < car.service.until;
+
 function assignCalls(t) {
   const owners = new Map();
   for (const [floor, queue] of Object.entries(t.waiting)) {
@@ -309,7 +315,7 @@ function assignCalls(t) {
     let best = -1;
     let bestCost = Infinity;
     t.cars.forEach((car, index) => {
-      if (car.load.length >= t.config.carCapacity) return;
+      if (car.load.length >= t.config.carCapacity || inService(t, car)) return;
       const cost = Math.abs(car.floor - Number(floor)) + (car.load.length ? 3 : 0);
       if (cost < bestCost) { best = index; bestCost = cost; }
     });
@@ -334,7 +340,7 @@ const ridersAhead = (t, car, dir) => car.load.some(id => Math.sign(byId(t, id).l
 function shouldStop(t, car, index, owners) {
   if (car.load.some(id => byId(t, id).leg.floor === car.floor)) return true;
   const queue = t.waiting[car.floor] ?? [];
-  if (!queue.length || car.load.length >= t.config.carCapacity) return false;
+  if (!queue.length || car.load.length >= t.config.carCapacity || inService(t, car)) return false;
   const free = !demandAhead(t, car, index, owners, car.dir);
   return queue.some(id => car.dir === 0 || free || wants(byId(t, id)) === car.dir);
 }
@@ -350,7 +356,7 @@ function openDoors(t, car) {
   }
   car.load = car.load.filter(id => byId(t, id).state === 'riding');
 
-  const queue = t.waiting[car.floor] ?? [];
+  const queue = inService(t, car) ? [] : t.waiting[car.floor] ?? [];
   if (car.load.length) {
     if (!ridersAhead(t, car, car.dir)) car.dir = -car.dir;
   } else if (queue.length) {
@@ -378,6 +384,10 @@ function stepCar(t, car, index, owners) {
     if (--car.timer > 0) return;
     if (car.phase === 'moving') car.floor += car.dir;
     car.phase = 'idle';
+  }
+  if (inService(t, car) && !car.load.length) {
+    car.dir = 0;
+    return;
   }
   if (shouldStop(t, car, index, owners)) return openDoors(t, car);
   let dir = car.dir;
@@ -424,17 +434,40 @@ function endOfDay(t) {
   }
 }
 
+// Ab zwei Kabinen fällt gelegentlich eine für 3–5 Stunden zur Wartung aus (vormittags bis nachmittags).
+// Mit nur einer Kabine passiert das nie, sonst stünde der Turm still.
+function scheduleService(t) {
+  if (t.cars.length < 2 || random(t) >= t.config.serviceChance) return;
+  const index = Math.floor(random(t) * t.cars.length);
+  if (t.cars[index].service) return;
+  const from = t.tick + minutes(between(t, 9 * 60, 15 * 60));
+  t.cars[index].service = { from, until: from + minutes(between(t, 180, 300)) };
+}
+
+function trackService(t) {
+  t.cars.forEach((car, index) => {
+    if (!car.service) return;
+    if (t.tick === car.service.from) t.events.push({ type: 'service', car: index + 1, until: car.service.until });
+    if (t.tick >= car.service.until) {
+      t.events.push({ type: 'service-end', car: index + 1 });
+      delete car.service;
+    }
+  });
+}
+
 export function tick(t) {
   t.tick++;
   if (dayTick(t) === 0) {
     endOfDay(t);
     t.lastDay = t.day;
     t.day = freshDay();
+    scheduleService(t);
     for (const p of t.persons) {
       p.plan = buildPlan(t, p);
       p.planIdx = 0;
     }
   }
+  trackService(t);
   for (const p of t.persons) stepPerson(t, p);
   const owners = assignCalls(t);
   t.cars.forEach((car, index) => stepCar(t, car, index, owners));
