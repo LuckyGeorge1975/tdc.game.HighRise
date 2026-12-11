@@ -67,6 +67,7 @@
             <button type="button" class="build-status-button" id="undo-demolition" hidden>Abriss rückgängig</button>
           </div>
           <span id="message" role="status"></span>
+          <span id="lift-service" aria-live="polite" hidden></span>
         </div>
         <div id="viewport" class="viewport" role="region" aria-label="Baufläche" tabindex="0">
           <div class="scene">
@@ -114,6 +115,17 @@
     <p id="build-feedback" role="status" hidden></p>
   </dialog>
 
+  <dialog id="room-sheet" aria-labelledby="room-title">
+    <form method="dialog"><button class="icon-button dialog-close" aria-label="Raumdetails schließen" data-icon="close"></button></form>
+    <h2 id="room-title"></h2>
+    <dl id="room-details">
+      <div><dt>Kapazität</dt><dd id="room-people"></dd></div>
+      <div><dt>Basismiete</dt><dd id="room-rent"></dd></div>
+      <div id="room-forecast-row" hidden><dt>Miete nach Nachfrage</dt><dd id="room-forecast"></dd></div>
+    </dl>
+    <p id="room-warning" hidden></p>
+  </dialog>
+
   <dialog id="help">
     <form method="dialog"><button class="icon-button dialog-close" aria-label="Spielhilfe schließen" data-icon="close"></button></form>
     <h2>Dein Turm. Deine Stadt.</h2>
@@ -122,7 +134,7 @@
     <p>Läden, Cafés und Restaurants brauchen Kundschaft aus Büros, Wohnungen und Hotels. Beim Abriss erhältst du die Hälfte des Raumpreises zurück. Solange der Platz frei ist und dein Budget die Rückzahlung deckt, kannst du den letzten Abriss rückgängig machen.</p>
     <p>Erfülle die Stadtziele für Bauprämien. Neue Ziele schalten Café, Restaurant und Hotel frei. Dein Spielstand wird in diesem Browser gespeichert.</p>
     <p>Beim Zurückwechseln in den Spiel-Tab holt HighRise bis zu drei Spielstunden nach. Ein pausiertes Spiel bleibt pausiert.</p>
-    <p>Auf der Baufläche wechselst du mit den Pfeiltasten das Feld. Mit Enter baust du, mit Esc hebst du die Raumauswahl auf.</p>
+    <p>Wähle einen gebauten Raum für seine Details. Mit den Pfeiltasten wechselst du das Feld, mit Enter baust du oder öffnest Raumdetails. Esc schließt die Details oder hebt die Raumauswahl auf.</p>
     <button id="reset" type="button" class="reset-button">Spielstand zurücksetzen</button>
   </dialog>
 </body>

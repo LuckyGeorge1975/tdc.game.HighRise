@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { ROOM_TYPES, newGame } from '../game/simulation.js';
-import { createTraffic, tick, TICKS_PER_HOUR } from '../game/traffic.js';
+import { ROOM_TYPES, buildRoom, newGame } from '../game/simulation.js';
+import { createTraffic, tick, TICKS_PER_HOUR, TICKS_PER_MINUTE } from '../game/traffic.js';
 
 test('Build unter dem Pages-Pfad, Bauwerkzeuge und gespeicherter Spielstand', async ({ page }) => {
   const errors = [];
@@ -101,6 +101,28 @@ test('Schmales Fenster und Bau mit der Tastatur', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('Bauwerkzeug abgewählt.');
 });
 
+test('Raumdetails sind per Touch erreichbar und erhalten das gewählte Bauwerkzeug', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
+  try {
+    const game = { ...newGame(), speed: 0 };
+    buildRoom(game, 'shop', 2, 0);
+    game.strikes['2:0'] = 2;
+    await page.addInitScript(saved => localStorage.setItem('highrise.save.v1', saved), JSON.stringify(game));
+    await page.goto('./');
+    const room = page.getByRole('button', { name: 'Etage 2, Feld 2, Laden' });
+    await room.tap();
+    const details = page.getByRole('dialog', { name: 'Laden · Etage 2' });
+    await expect(details).toBeVisible();
+    await expect(details.locator('#room-people')).toHaveText('3 Pers.');
+    await expect(details.locator('#room-rent')).toHaveText('17 €/h');
+    await expect(details.locator('#room-forecast')).toHaveText('17 €/h');
+    await expect(details.locator('#room-warning')).toContainText('2 von 3 Verwarnungen');
+    await details.getByRole('button', { name: 'Raumdetails schließen' }).tap();
+    await expect(room).toBeFocused();
+    await expect(page.locator('#current-tool')).toContainText('Büro');
+  } finally { await page.close(); }
+});
+
 test('Restaurantname und Sperrhinweis überlappen sich bei 375 Pixeln nicht', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');
@@ -194,6 +216,27 @@ test('Eine Kabine bleibt im normalen Tempo sichtbar zwischen den Etagen und häl
   await page.getByRole('button', { name: 'Normales Tempo', exact: true }).evaluate(button => button.click());
   await page.clock.runFor(180);
   expect(await y() - lower).toBeGreaterThan(55);
+});
+
+test('Aktive Wartung zeigt nach dem Laden die verbleibenden Kabinen und die genaue Uhrzeit', async ({ page }) => {
+  const game = { ...newGame(), lift: 2, hour: 13, speed: 0 };
+  const traffic = createTraffic(game, { minute: 13 * 60 + 46, cars: game.lift });
+  traffic.cars[1].service = { from: traffic.tick - TICKS_PER_HOUR, until: traffic.tick + TICKS_PER_MINUTE };
+  await page.addInitScript(saved => {
+    if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+  }, JSON.stringify({ ...game, traffic }));
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
+  await page.goto('./');
+  await page.reload();
+  await expect(page.locator('#lift-service')).toHaveText('Kabine 2 bis 13:47 in Wartung');
+  await expect(page.locator('#capacity')).toHaveText('1 von 2 in Betrieb');
+  await page.getByRole('button', { name: 'Normales Tempo', exact: true }).evaluate(button => button.click());
+  await page.clock.runFor(250);
+  await expect(page.locator('#lift-service')).toBeHidden();
+  await expect(page.locator('#capacity')).toHaveText('2 × 8 Plätze');
+  await expect(page.locator('#message')).toHaveText('Kabine 2 ist wieder in Betrieb.');
 });
 
 test('Der Tab holt die Zeit einmalig nach und respektiert die Spielpause', async ({ page }) => {

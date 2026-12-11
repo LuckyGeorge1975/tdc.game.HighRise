@@ -5,7 +5,7 @@ import {
   upgradeLift, advanceHour, hourlyNet, venueDemand, unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
 } from './simulation.js';
 import {
-  TICKS_PER_HOUR, MAX_CATCH_UP_TICKS, elapsedTrafficTicks, createTraffic, restoreTraffic,
+  TICKS_PER_HOUR, TICKS_PER_MINUTE, MAX_CATCH_UP_TICKS, elapsedTrafficTicks, createTraffic, restoreTraffic,
   syncPopulation, setCars, liveStats, inService, queueOnFloor,
   tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
@@ -14,12 +14,19 @@ const byId = id => document.getElementById(id);
 const numbers = new Intl.NumberFormat('de-DE');
 const minutes = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const money = amount => numbers.format(amount) + ' €';
+const rentPerHour = amount => `${money(Math.round(amount * 10) / 10)}/h`;
 const hourLabel = hour => String(hour % 24).padStart(2, '0') + ':00';
+const serviceLabel = (index, until) => {
+  const minute = Math.floor(until / TICKS_PER_MINUTE);
+  const time = hourLabel(Math.floor(minute / 60)).slice(0, 3) + String(minute % 60).padStart(2, '0');
+  return `Kabine ${index} bis ${time} in Wartung`;
+};
 const floorLabel = floor => floor === 0 ? 'Erdgeschoss' : `Etage ${floor}`;
 const saveKey = 'highrise.save.v1';
 const grid = byId('tower-grid');
 const viewport = byId('viewport');
 const buildSheet = byId('build-sheet');
+const roomSheet = byId('room-sheet');
 const construction = byId('construction');
 const compactView = matchMedia('(max-width: 720px)');
 const floorTraffic = byId('floor-traffic');
@@ -162,7 +169,7 @@ function updateTools() {
     if (info.visitors) {
       const demand = venueDemand(state, type);
       button.querySelector('.room-forecast').textContent = demand
-        ? `Prognose ${money(Math.round(info.income * demand * 10) / 10)}/h`
+        ? `Prognose ${rentPerHour(info.income * demand)}`
         : 'Ohne Kundschaft · 0 €/h';
     }
   }
@@ -193,7 +200,6 @@ function updateHud() {
   byId('population').textContent = `${numbers.format(people)} Pers.`;
   byId('satisfaction').textContent = `${state.satisfaction} %`;
   byId('floor-count').textContent = state.floors.length;
-  byId('capacity').textContent = `${state.lift} × ${traffic.config.carCapacity} Plätze`;
   byId('drawing-caption').textContent = `SCHNITT A–A · ${COLUMNS} BAUFELDER`;
   for (const button of speedButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === state.speed));
 
@@ -333,18 +339,20 @@ function setFocus(floor, column) {
 }
 
 function clearPreview() {
-  for (const cell of preview) cell.classList.remove('preview', 'blocked', 'demolish-preview');
+  for (const cell of preview) cell.classList.remove('preview', 'blocked', 'demolish-preview', 'inspect-preview');
   preview = [];
 }
 
 function showPreview(cell) {
   clearPreview();
-  if (!cell || !selected) return;
+  if (!cell) return;
   const floor = Number(cell.dataset.floor);
   const column = Number(cell.dataset.column);
-  const room = selected === 'demolish' ? roomAt(state, floor, column) : null;
-  if (selected === 'demolish' && !room) return;
-  const style = room ? 'demolish-preview' : roomProblem(state, selected, floor, column) ? 'blocked' : 'preview';
+  const room = roomAt(state, floor, column);
+  if (!room && (!selected || selected === 'demolish')) return;
+  let style;
+  if (room) style = selected === 'demolish' ? 'demolish-preview' : 'inspect-preview';
+  else style = roomProblem(state, selected, floor, column) ? 'blocked' : 'preview';
   const start = room?.start ?? column;
   const width = ROOM_TYPES[room?.type ?? selected].width;
   for (let offset = 0; offset < width; offset++) {
@@ -354,6 +362,29 @@ function showPreview(cell) {
     preview.push(segment);
   }
 }
+
+function updateRoomDetails() {
+  const { floor, column } = focusCell;
+  const room = roomAt(state, floor, column);
+  const warning = byId('room-warning');
+  byId('room-details').hidden = !room;
+  if (!room) {
+    byId('room-title').textContent = `Freies Feld · ${floorLabel(floor)}`;
+    warning.hidden = true;
+    return;
+  }
+  const info = ROOM_TYPES[room.type];
+  const strikes = state.strikes[`${floor}:${room.start}`] ?? 0;
+  byId('room-title').textContent = `${info.name} · ${floorLabel(floor)}`;
+  byId('room-people').textContent = `${info.people} Pers.`;
+  byId('room-rent').textContent = rentPerHour(info.income);
+  byId('room-forecast-row').hidden = !info.visitors;
+  byId('room-forecast').textContent = info.visitors ? rentPerHour(info.income * venueDemand(state)) : '';
+  warning.textContent = `Aufzugsverkehr: ${strikes} von ${traffic.config.maxStrikes} Verwarnungen bis zum Auszug.`;
+  warning.hidden = !strikes;
+}
+
+roomSheet.addEventListener('close', () => getCell(focusCell.floor, focusCell.column)?.focus({ preventScroll: true }));
 
 grid.addEventListener('pointerover', event => showPreview(event.target.closest('.cell')));
 grid.addEventListener('pointerleave', clearPreview);
@@ -371,11 +402,16 @@ grid.addEventListener('click', event => {
   const cell = event.target.closest('.cell');
   if (!cell) return;
   setFocus(Number(cell.dataset.floor), Number(cell.dataset.column));
+  const { floor, column } = focusCell;
+  if (selected !== 'demolish' && roomAt(state, floor, column)) {
+    updateRoomDetails();
+    roomSheet.showModal();
+    return;
+  }
   if (!selected) {
     announce('Wähle zuerst einen Raum im Baumenü.');
     return;
   }
-  const { floor, column } = focusCell;
   const demolished = selected === 'demolish';
   const result = demolished ? demolishRoom(state, floor, column) : buildRoom(state, selected, floor, column);
   let success = '';
@@ -417,9 +453,7 @@ function handleTrafficEvents() {
   let rebuilt = false;
   for (const { type, floor, start, kind, car, until } of traffic.events.splice(0)) {
     if (type === 'service') {
-      const message = `Wartung: Kabine ${car} fällt bis ${hourLabel(Math.floor(until / TICKS_PER_HOUR))} aus.`;
-      appendEvent(state, message);
-      announce(message, true);
+      appendEvent(state, serviceLabel(car, until));
       continue;
     }
     if (type === 'service-end') {
@@ -535,6 +569,18 @@ function updateTrafficInfo() {
   byId('queue').textContent = `${waiting} Pers.`;
   byId('queue').classList.toggle('warning', waiting > 0);
   byId('riders').textContent = `${info.riders} / ${traffic.cars.length * traffic.config.carCapacity}`;
+  const service = [];
+  traffic.cars.forEach((car, index) => {
+    if (inService(traffic, car)) service.push(serviceLabel(index + 1, car.service.until));
+  });
+  const available = traffic.cars.length - service.length;
+  byId('capacity').textContent = service.length
+    ? `${available} von ${traffic.cars.length} in Betrieb`
+    : `${available} × ${traffic.config.carCapacity} Plätze`;
+  const serviceStatus = byId('lift-service');
+  const serviceMessage = service.join(' · ');
+  if (serviceStatus.textContent !== serviceMessage) serviceStatus.textContent = serviceMessage;
+  serviceStatus.hidden = !service.length;
   byId('give-ups').textContent = `${info.giveUps} Pers.`;
   const atRisk = Object.keys(traffic.strikes).length;
   const hasVenues = state.floors.some(floor => floor.some(room => ROOM_TYPES[room.type].visitors));
@@ -544,6 +590,7 @@ function updateTrafficInfo() {
   byId('wait-avg').textContent = info.boardings ? `${minutes.format(info.avgWaitMinutes)} min` : '–';
   byId('in-tower').textContent = `${(info.states.idle ?? 0) + (info.states.walking ?? 0) + waiting + (info.states.riding ?? 0)} Pers.`;
   updateFloorTraffic();
+  if (roomSheet.open) updateRoomDetails();
 }
 
 function updateFloorTraffic() {
@@ -613,6 +660,7 @@ for (const button of speedButtons) {
   button.addEventListener('click', () => {
     state.speed = Number(button.dataset.speed);
     updateHud();
+    updateTrafficInfo();
     save();
   });
 }
@@ -620,7 +668,7 @@ for (const button of speedButtons) {
 const help = byId('help');
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || help.open || buildSheet.open || !selected) return;
+  if (event.key !== 'Escape' || help.open || buildSheet.open || roomSheet.open || !selected) return;
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
 });
