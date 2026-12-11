@@ -2,21 +2,27 @@ import { drawIcons } from './icons.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
-  upgradeLift, advanceHour, demolishRoom, evictRoom, appendEvent,
+  upgradeLift, advanceHour, demolishRoom, undoDemolition, evictRoom, appendEvent,
 } from './simulation.js';
 import {
-  TICKS_PER_HOUR, createTraffic, syncPopulation, setCars, liveStats, tick as trafficTick, summary as trafficSummary,
+  TICKS_PER_HOUR, createTraffic, syncPopulation, setCars, liveStats, queueOnFloor,
+  tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
 
 const byId = id => document.getElementById(id);
 const numbers = new Intl.NumberFormat('de-DE');
+const minutes = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const money = amount => numbers.format(amount) + ' €';
 const hourLabel = hour => String(hour % 24).padStart(2, '0') + ':00';
+const floorLabel = floor => floor === 0 ? 'Erdgeschoss' : `Etage ${floor}`;
 const saveKey = 'highrise.save.v1';
 const grid = byId('tower-grid');
 const viewport = byId('viewport');
+const floorTraffic = byId('floor-traffic');
+const trafficFloor = byId('traffic-floor');
 const roomButtons = new Map();
 const speedButtons = document.querySelectorAll('[data-speed]');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const HOUR_MS = 4200;                 // Echtzeit je Spielstunde bei Tempo 1
 let state = newGame();
 try {
@@ -29,6 +35,8 @@ let focusCell = { floor: 2, column: 0 };
 let preview = [];
 let traffic;
 let liftCars = [];
+let landings = [];
+let carry = 0;
 const peopleLayer = document.createElement('div');
 peopleLayer.className = 'people';
 peopleLayer.setAttribute('aria-hidden', 'true');
@@ -36,6 +44,7 @@ const dots = new Map();
 
 function startTraffic() {  // nach Laden oder Neustart: Verkehr passend zur Spielstunde
   traffic = createTraffic(state, { seed: state.hour + 1, minute: state.hour * 60, cars: state.lift, strikes: state.strikes });
+  carry = 0;
 }
 
 for (const [type, info] of Object.entries(ROOM_TYPES)) {
@@ -43,7 +52,7 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
   button.type = 'button';
   button.className = 'tool';
   button.innerHTML = `<span class="tool-icon ${type}" data-icon="${info.icon}"></span><span class="tool-copy"><strong>${info.name}</strong><small></small></span><b></b>`;
-  button.addEventListener('click', () => selectTool(selected === type ? null : type));
+  button.addEventListener('click', () => selectTool(type));
   byId('build-list').append(button);
   roomButtons.set(type, button);
 }
@@ -69,8 +78,8 @@ function selectTool(type) {
   selected = type;
   clearPreview();
   updateTools();
-  if (type === 'demolish') announce('Abriss ausgewählt · Bestehenden Raum wählen');
-  else announce(type ? `${ROOM_TYPES[type].name} ausgewählt · Freien Bauplatz wählen` : 'Bauwerkzeug abgewählt.');
+  if (type === 'demolish') announce('Wähle einen bestehenden Raum für den Abriss.');
+  else announce(type ? 'Wähle ein freies Feld als Startpunkt.' : 'Bauwerkzeug abgewählt.');
 }
 
 function updateTools() {
@@ -86,8 +95,13 @@ function updateTools() {
   byId('floor-price').textContent = state.floors.length >= MAX_FLOORS ? 'Maximum' : money(FLOOR_COST);
   byId('lift-build').disabled = state.lift >= MAX_LIFT;
   byId('lift-price').textContent = state.lift >= MAX_LIFT ? 'Maximum' : money(state.lift * LIFT_COST);
-  byId('lift-label').textContent = `Ausbau ${state.lift} / ${MAX_LIFT}`;
+  const cabLabel = state.lift === 1 ? '1 Kabine' : `${state.lift} Kabinen`;
+  byId('lift-label').textContent = state.lift < MAX_LIFT ? `${cabLabel} · +${traffic.config.carCapacity} Plätze` : cabLabel;
   byId('demolish').setAttribute('aria-pressed', String(selected === 'demolish'));
+  const tool = ROOM_TYPES[selected];
+  byId('current-tool').textContent = tool ? `${tool.name} · ${tool.width} Felder` : selected === 'demolish' ? 'Abriss' : 'Kein Bauwerkzeug';
+  byId('clear-tool').hidden = !selected;
+  byId('undo-demolition').hidden = !state.lastDemolition;
 }
 
 function updateHud() {
@@ -172,6 +186,14 @@ function drawTower() {
   liftCars = [];
   grid.replaceChildren(...rows, peopleLayer);
   ensureCars();
+  landings = rows.toReversed().map(row => grid.clientHeight - row.offsetTop - row.clientHeight);
+  renderTraffic(carry);
+  if (trafficFloor.options.length !== rows.length) {
+    const previousFloor = Number(trafficFloor.value);
+    trafficFloor.replaceChildren(...Array.from({ length: rows.length }, (_, floor) => new Option(floorLabel(floor), floor)));
+    trafficFloor.value = Math.min(previousFloor, rows.length - 1);
+    updateFloorTraffic();
+  }
   byId('rooftop').innerHTML = '<span class="roof-fixture" aria-hidden="true"></span>';
   if (state.floors.length < MAX_FLOORS) {
     const roof = document.createElement('button');
@@ -189,6 +211,8 @@ function finishAction(result, success) {
   syncPopulation(traffic, state);
   setCars(traffic, state.lift);
   ensureCars();
+  renderTraffic(carry);
+  updateTrafficInfo();
   updateTools();
   updateHud();
   save();
@@ -218,7 +242,7 @@ function setFocus(floor, column) {
 }
 
 function clearPreview() {
-  for (const cell of preview) cell.classList.remove('preview', 'blocked');
+  for (const cell of preview) cell.classList.remove('preview', 'blocked', 'demolish-preview');
   preview = [];
 }
 
@@ -228,13 +252,14 @@ function showPreview(cell) {
   const floor = Number(cell.dataset.floor);
   const column = Number(cell.dataset.column);
   const room = selected === 'demolish' ? roomAt(state, floor, column) : null;
-  const blocked = selected === 'demolish' || roomProblem(state, selected, floor, column);
+  if (selected === 'demolish' && !room) return;
+  const style = room ? 'demolish-preview' : roomProblem(state, selected, floor, column) ? 'blocked' : 'preview';
   const start = room?.start ?? column;
-  const width = room ? ROOM_TYPES[room.type].width : ROOM_TYPES[selected]?.width ?? 1;
+  const width = ROOM_TYPES[room?.type ?? selected].width;
   for (let offset = 0; offset < width; offset++) {
     const segment = getCell(floor, start + offset);
     if (!segment) break;
-    segment.classList.add(blocked ? 'blocked' : 'preview');
+    segment.classList.add(style);
     preview.push(segment);
   }
 }
@@ -263,6 +288,7 @@ grid.addEventListener('click', event => {
   const demolished = selected === 'demolish';
   const result = demolished ? demolishRoom(state, floor, column) : buildRoom(state, selected, floor, column);
   const success = demolished ? `Raum in Etage ${floor} abgerissen.` : `${ROOM_TYPES[selected].name} in Etage ${floor} eröffnet.`;
+  if (demolished && !result) selected = null;
   if (finishAction(result, success)) {
     drawTower();
     getCell(floor, column).focus({ preventScroll: true });
@@ -271,6 +297,20 @@ grid.addEventListener('click', event => {
 byId('floor-build').addEventListener('click', addFloor);
 byId('lift-build').addEventListener('click', () => finishAction(upgradeLift(state), 'Aufzug ausgebaut.'));
 byId('demolish').addEventListener('click', () => selectTool(selected === 'demolish' ? null : 'demolish'));
+byId('clear-tool').addEventListener('click', () => {
+  viewport.focus({ preventScroll: true });
+  selectTool(null);
+});
+byId('undo-demolition').addEventListener('click', () => {
+  if (!state.lastDemolition) return;
+  const { floor, room } = state.lastDemolition;
+  const result = undoDemolition(state);
+  if (finishAction(result, `${ROOM_TYPES[room.type].name} in Etage ${floor} wiederhergestellt.`)) {
+    focusCell = { floor, column: room.start };
+    drawTower();
+    getCell(floor, room.start).focus();
+  }
+});
 
 // Eine Uhr für alles: Der Verkehr läuft in Ticks, jede volle Spielstunde zählt die Wirtschaft weiter.
 function handleTrafficEvents() {
@@ -286,8 +326,10 @@ function handleTrafficEvents() {
     }
   }
   if (!rebuilt) return;
+  const focusedCell = grid.contains(document.activeElement);
   syncPopulation(traffic, state);
   drawTower();
+  if (focusedCell) getCell(focusCell.floor, focusCell.column)?.focus({ preventScroll: true });
   updateTools();
 }
 
@@ -303,11 +345,11 @@ function advanceClock() {
   save();
 }
 
-// Bodenhöhe einer Etage in px über der Unterkante des Rasters (61 px je Etage, 4 px Deckenstärke).
+// Kabinen bewegen sich zwischen den sichtbaren Etagenböden.
 function surface(floor) {
-  const at = level => 61 * Math.max(0, level) + 4;
   const low = Math.floor(floor);
-  return at(low) + (at(low + 1) - at(low)) * (floor - low);
+  const bottom = landings[low];
+  return bottom + ((landings[low + 1] ?? bottom) - bottom) * (floor - low);
 }
 
 function personPosition(p, alpha, queueIndex) {
@@ -335,6 +377,7 @@ function ensureCars() {
 }
 
 function renderTraffic(alpha) {
+  if (reducedMotion.matches) alpha = 0;
   traffic.cars.forEach((car, index) => {
     const carFloor = car.floor + (car.phase === 'moving' ? car.dir * alpha : 0);
     liftCars[index].style.setProperty('--car-y', `${surface(carFloor)}px`);
@@ -365,7 +408,7 @@ function renderTraffic(alpha) {
 
 let trafficInfoFrame = 0;
 function updateTrafficInfo() {
-  const info = trafficSummary(traffic);
+  const info = trafficSummary(traffic, { currentDay: true });
   const waiting = info.states.waiting ?? 0;
   byId('queue').textContent = `${waiting} Pers.`;
   byId('queue').classList.toggle('warning', waiting > 0);
@@ -374,12 +417,24 @@ function updateTrafficInfo() {
   const atRisk = Object.keys(traffic.strikes).length;
   byId('at-risk').textContent = atRisk ? `${atRisk} Räume` : 'keine';
   byId('at-risk').classList.toggle('warning', atRisk > 0);
-  byId('wait-avg').textContent = info.boardings ? `${info.avgWaitMinutes.toFixed(1).replace('.', ',')} min` : '–';
+  byId('wait-avg').textContent = info.boardings ? `${minutes.format(info.avgWaitMinutes)} min` : '–';
   byId('in-tower').textContent = `${(info.states.idle ?? 0) + (info.states.walking ?? 0) + waiting + (info.states.riding ?? 0)} Pers.`;
+  updateFloorTraffic();
 }
 
+function updateFloorTraffic() {
+  if (!floorTraffic.open) return;
+  const { waiting, longestWaitMinutes, destinations } = queueOnFloor(traffic, Number(trafficFloor.value));
+  byId('floor-waiting').textContent = `${waiting} Pers.`;
+  byId('floor-wait-max').textContent = waiting ? `${minutes.format(longestWaitMinutes)} min` : '–';
+  byId('floor-destinations').textContent = waiting ?
+    'Ziele: ' + destinations.map(([floor, count]) => `${floorLabel(floor)} (${count})`).join(', ') : '';
+}
+
+floorTraffic.addEventListener('toggle', updateFloorTraffic);
+trafficFloor.addEventListener('change', updateFloorTraffic);
+
 let lastFrame = 0;
-let carry = 0;
 function frame(now) {
   const elapsed = Math.min(now - (lastFrame || now), 250);
   lastFrame = now;
@@ -388,9 +443,9 @@ function frame(now) {
     const ticks = Math.floor(carry);
     carry -= ticks;
     for (let i = 0; i < ticks; i++) advanceClock();
+    renderTraffic(carry);
+    if (++trafficInfoFrame % 6 === 0) updateTrafficInfo();
   }
-  renderTraffic(state.speed ? carry : 0);
-  if (++trafficInfoFrame % 6 === 0) updateTrafficInfo();
   requestAnimationFrame(frame);
 }
 for (const button of speedButtons) {
@@ -404,7 +459,9 @@ for (const button of speedButtons) {
 const help = byId('help');
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !help.open && selected) selectTool(null);
+  if (event.key !== 'Escape' || help.open || !selected) return;
+  if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
+  selectTool(null);
 });
 byId('reset').addEventListener('click', () => {
   if (!window.confirm('Deinen lokalen Spielstand löschen und einen neuen Turm starten?')) return;
@@ -416,6 +473,7 @@ byId('reset').addEventListener('click', () => {
   help.close();
   drawTower();
   updateHud();
+  updateTrafficInfo();
   selectTool('office');
   save();
 });

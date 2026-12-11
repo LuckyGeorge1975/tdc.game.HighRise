@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT } from '../game/simulation.js';
 import {
   TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars,
+  queueOnFloor,
 } from '../game/traffic.js';
 
 function tower(floors, rooms = [['office', 0], ['office', 6], ['flat', 9]]) {
@@ -67,6 +68,24 @@ test('Über zwei Tage bleibt jede Person an genau einem Ort, die Kabine nie übe
   const traffic = createTraffic(tower(8), { seed: 5 });
   run(traffic, 2 * TICKS_PER_DAY, true);
   assert.ok(summary(traffic).boardings > 0);
+  assert.equal(summary(traffic, { currentDay: true }).boardings, 0);
+});
+
+test('Etagenübersicht gruppiert Ziele und zeigt die längste aktuelle Wartezeit', () => {
+  const traffic = createTraffic(tower(3, [['office', 0]]), { minute: 480 });
+  const waiting = [traffic.persons[0], traffic.persons[1], traffic.persons[8]];
+  waiting.forEach((person, index) => {
+    person.state = 'waiting';
+    person.floor = 0;
+    person.waitFrom = traffic.tick - (index + 1) * TICKS_PER_MINUTE;
+    person.leg = { floor: person.roomFloor };
+  });
+  traffic.waiting[0] = waiting.map(person => person.id);
+  checkInvariants(traffic);
+  assert.deepEqual(queueOnFloor(traffic, 0), {
+    waiting: 3, longestWaitMinutes: 3, destinations: [[1, 2], [2, 1]],
+  });
+  assert.deepEqual(queueOnFloor(traffic, 1), { waiting: 0, longestWaitMinutes: 0, destinations: [] });
 });
 
 test('Nach Dienstschluss ist niemand mehr unterwegs und keine Schlange übrig', () => {

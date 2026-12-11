@@ -29,16 +29,16 @@ Zusammenspiel: `traffic.js` liest nur `state.floors` und liefert über `liveStat
 
 Richtwerte (Seed 1, 3 Räume je Etage): 8 Etagen mit 1 Kabine laufen ruhig, 12 Etagen brauchen 2 Kabinen, 16 Etagen sind mit 3 Kabinen grenzwertig.
 
-## Bekannte Lücken und nächste Schritte
-1. **Playwright ist ungeprüft.** `test/highrise.spec.js` wurde angepasst (`#capacity` zeigt jetzt „2 × 8 Plätze“), aber nie ausgeführt. Bitte `npm run verify` laufen lassen und Fehler beheben.
+## Prüfstand, bekannte Lücken und nächste Schritte
+1. **Browserprüfung:** Playwright prüft die Kabinenkapazität, die Auswahl einer Etage, Abriss mit Wiederherstellung und den Bau per Touch bei 320 Pixeln.
 2. **Verkehrszustand wird nicht gespeichert**, nur `state.strikes`. Beim Laden baut `startTraffic` die Personen aus der Spielstunde neu auf (Seed = Stunde + 1). Stresshistorie geht verloren.
 3. **Altes Stundenmodell** (`liftCapacity`, `else`-Zweig in `advanceHour`) ist nur noch für Tests da. Entweder entfernen und die Tests auf `live` umstellen oder bewusst behalten.
 4. **Hintergrund-Tabs pausieren das Spiel** (requestAnimationFrame). Gewünscht wäre ein begrenzter Nachlauf beim Zurückkehren.
 5. **Express-/Lokalzonen, zweiter Schacht, Treppen, Sky-Lobby** sind nicht umgesetzt. Der Schacht liegt fest auf Spalte `SHAFT`.
 6. **Neue Raumtypen** (Hotel, Restaurant) fehlen. Läden und Cafés haben nur Personal; Kundschaft kommt aus Büros und Wohnungen (Mittag, Abend).
 7. **Balancing der Wirtschaft:** Alle Räume amortisieren sich nach ca. 180–220 Spielstunden, der Aufzugsausbau kostet 9.000/18.000 €. Mit `npm run traffic` gegen die Einnahmen abgleichen.
-8. **Mobile Ansicht:** Personen (7×16 px) sind auf schmalen Bildschirmen klein, Layout dort nicht geprüft.
-9. **Barrierefreiheit:** Die Personen-Ebene ist `aria-hidden`. Wartende und Absprünge werden nur über Zahlen im Panel „Aufzugsverkehr“ vermittelt.
+8. **Mobile Ansicht:** Das Layout wurde bei 320 und 390 Pixeln geprüft. Die animierten Figuren sind klein. Im Aufzugsverkehr stehen pro Etage die Wartenden, ihre Ziele und die längste aktuelle Wartezeit.
+9. **Barrierefreiheit:** Die Personen-Ebene ist `aria-hidden`. Die Verkehrskennzahlen stehen im Panel „Aufzugsverkehr“. Bei reduzierter Bewegung springen die Figuren und Kabinen zwischen ihrer Position pro Tick.
 
 ## Konventionen
 - Neue Logik gehört in `simulation.js` oder `traffic.js` und bekommt einen Test. Keine DOM-Zugriffe dort.

@@ -45,6 +45,14 @@
 
       <section class="blueprint panel" aria-labelledby="tower-title">
         <header class="blueprint-head"><div><span class="blueprint-title-dot"></span><h2 id="tower-title">Turmansicht</h2></div><span id="drawing-caption"></span></header>
+        <div class="build-status">
+          <div class="build-selection">
+            <span id="current-tool"></span>
+            <button type="button" class="build-status-button" id="clear-tool" hidden>Abwählen</button>
+            <button type="button" class="build-status-button" id="undo-demolition" hidden>Abriss rückgängig</button>
+          </div>
+          <span id="message" role="status"></span>
+        </div>
         <div id="viewport" class="viewport" role="region" aria-label="Baufläche" tabindex="0">
           <div class="scene">
             <div class="skyline" aria-hidden="true"></div>
@@ -55,7 +63,7 @@
             </div>
           </div>
         </div>
-        <footer class="blueprint-footer"><span id="message" role="status"></span><span class="save-state" id="save-state"></span></footer>
+        <footer class="blueprint-footer"><span class="save-state" id="save-state"></span></footer>
       </section>
 
       <aside class="panel operations" aria-label="Turmbetrieb">
@@ -68,12 +76,20 @@
         <section class="transport">
           <h2><span data-icon="lift"></span>Aufzugsverkehr</h2>
           <div class="transport-row"><span>Wartende</span><strong id="queue"></strong></div>
-          <div class="transport-row"><span>In der Kabine</span><strong id="riders"></strong></div>
+          <div class="transport-row"><span>In den Kabinen</span><strong id="riders"></strong></div>
           <div class="transport-row"><span>Ø Wartezeit heute</span><strong id="wait-avg"></strong></div>
           <div class="transport-row"><span>Personen im Haus</span><strong id="in-tower"></strong></div>
           <div class="transport-row"><span>Absprünge heute</span><strong id="give-ups"></strong></div>
-          <div class="transport-row"><span>Mieter in Sorge</span><strong id="at-risk"></strong></div>
+          <div class="transport-row"><span>Gefährdete Räume</span><strong id="at-risk"></strong></div>
           <div class="transport-row"><span>Kabinen</span><strong id="capacity"></strong></div>
+          <details id="floor-traffic" class="floor-traffic">
+            <summary>Warteschlangen je Etage</summary>
+            <label for="traffic-floor">Etage anzeigen</label>
+            <select id="traffic-floor"></select>
+            <div class="transport-row"><span>Wartende</span><strong id="floor-waiting"></strong></div>
+            <div class="transport-row"><span>Längste Wartezeit</span><strong id="floor-wait-max"></strong></div>
+            <p id="floor-destinations"></p>
+          </details>
         </section>
         <section class="activity">
           <h2><span data-icon="activity"></span>Chronik</h2>
@@ -87,8 +103,8 @@
     <form method="dialog"><button class="icon-button dialog-close" aria-label="Spielhilfe schließen" data-icon="close"></button></form>
     <h2>Dein Turm. Deine Stadt.</h2>
     <p>Baue Räume und Stockwerke, um Menschen anzuziehen. Mieten bringen jede Spielstunde Einnahmen. Der Betrieb kostet Geld.</p>
-    <p>Plane um den mittleren Aufzug herum. Wer in der Lobby zu lange wartet, geht wieder. Das kostet Miete und senkt die Zufriedenheit. Hält der Stress in einem Raum an, drohen die Mieter mit dem Auszug und gehen nach wenigen schlechten Tagen. Ein Aufzugsausbau bringt eine weitere Kabine.</p>
-    <p>Mit dem Abrisswerkzeug räumst du einen Raum für einen Neubau. Die Baukosten bleiben ausgegeben.</p>
+    <p>Wer in der Lobby zu lange wartet, geht wieder. Das kostet Einnahmen und senkt die Zufriedenheit. Bei wiederholten Verwarnungen ziehen Mieter aus. Beim Aufzugsausbau kommt eine weitere Kabine dazu. Im Aufzugsverkehr findest du Wartezeiten und Ziele pro Etage.</p>
+    <p>Mit dem Abrisswerkzeug räumst du einen Raum für einen Neubau. Den letzten Abriss kannst du rückgängig machen, solange der Platz frei ist.</p>
     <p>Erfülle die Stadtziele für Bauprämien und schalte mit dem ersten Ziel das Café frei. Dein Spielstand wird in diesem Browser gespeichert.</p>
     <p>Auf der Baufläche wechselst du mit den Pfeiltasten das Feld. Mit Enter baust du, mit Esc hebst du die Raumauswahl auf.</p>
     <button id="reset" type="button" class="reset-button">Spielstand zurücksetzen</button>

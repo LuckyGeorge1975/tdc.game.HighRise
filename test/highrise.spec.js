@@ -16,6 +16,11 @@ test('Build unter dem Pages-Pfad, Bauwerkzeuge und gespeicherter Spielstand', as
   await expect(page.locator('#floor-count')).toHaveText('4');
   await page.locator('#lift-build').click();
   await expect(page.locator('#capacity')).toHaveText('2 × 8 Plätze');
+  await expect(page.locator('.lift-car')).toHaveCount(2);
+  await page.getByText('Warteschlangen je Etage', { exact: true }).click();
+  await page.getByLabel('Etage anzeigen').selectOption({ label: 'Etage 3' });
+  await expect(page.locator('#floor-waiting')).toHaveText('0 Pers.');
+  await expect(page.locator('#floor-wait-max')).toHaveText('–');
   await page.reload();
   await expect(page.locator('#population')).toHaveText('29 Pers.');
   await expect(page.locator('#floor-count')).toHaveText('4');
@@ -25,9 +30,45 @@ test('Build unter dem Pages-Pfad, Bauwerkzeuge und gespeicherter Spielstand', as
   await page.getByRole('button', { name: /Abriss/ }).click();
   await page.getByRole('button', { name: /Etage 2, Feld 2, Büro/ }).click();
   await expect(page.locator('#population')).toHaveText('21 Pers.');
+  await expect(page.locator('#demolish')).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await page.getByRole('button', { name: 'Abriss rückgängig', exact: true }).click();
+  await expect(page.locator('#population')).toHaveText('29 Pers.');
+  await expect(page.getByRole('button', { name: /Etage 2, Feld 1, Büro/ })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Abriss rückgängig', exact: true })).toBeHidden();
+  await page.reload();
+  await expect(page.locator('#population')).toHaveText('29 Pers.');
   await page.getByRole('button', { name: 'Spielhilfe', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test.describe('Bauen per Touch im schmalen Fenster', () => {
+  test.use({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
+
+  test('Preise bleiben sichtbar und erneute Auswahl des Büros baut weiter', async ({ page }) => {
+    await page.goto('./');
+    await page.getByRole('button', { name: 'Pause', exact: true }).tap();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    expect(await page.locator('.operations').evaluate(panel => panel.scrollWidth)).toBeLessThanOrEqual(296);
+    for (const price of await page.locator('.construction .tool b').all()) {
+      const bounds = await price.boundingBox();
+      const card = await price.locator('..').boundingBox();
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(card.x + card.width);
+    }
+
+    await page.locator('#build-list button').first().tap();
+    await expect(page.locator('#current-tool')).toContainText('Büro');
+    await page.getByRole('button', { name: /Etage 2, Feld 5/ }).tap();
+    const feedback = page.getByRole('status');
+    await expect(feedback).toContainText('Aufzugsschacht');
+    await expect(feedback).toBeInViewport();
+    await page.getByRole('button', { name: /Etage 2, Feld 1, freies Feld/ }).tap();
+    await expect(feedback).toContainText('Büro in Etage 2 eröffnet');
+    await expect(page.locator('#population')).toHaveText('29 Pers.');
+    await page.getByRole('button', { name: 'Abwählen', exact: true }).tap();
+    await expect(page.locator('#current-tool')).toHaveText('Kein Bauwerkzeug');
+  });
 });
 
 test('Schmales Fenster und Bau mit der Tastatur', async ({ page }) => {

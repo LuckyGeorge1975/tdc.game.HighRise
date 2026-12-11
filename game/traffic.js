@@ -352,10 +352,10 @@ export function runTicks(t, count) {
   for (let i = 0; i < count; i++) tick(t);
 }
 
-export function summary(t) {
+export function summary(t, { currentDay = false } = {}) {
   const states = {};
   for (const p of t.persons) states[p.state] = (states[p.state] ?? 0) + 1;
-  const day = t.day.boardings ? t.day : t.lastDay ?? t.day;
+  const day = currentDay || t.day.boardings ? t.day : t.lastDay ?? t.day;
   return {
     persons: t.persons.length, states,
     avgStress: t.persons.length ? t.persons.reduce((n, p) => n + p.stress, 0) / t.persons.length : 0,
@@ -366,6 +366,23 @@ export function summary(t) {
     peakStress: day.stressMax,
     giveUps: day.giveUps,
     riders: t.cars.reduce((n, car) => n + car.load.length, 0),
+  };
+}
+
+export function queueOnFloor(t, floor) {
+  const queue = t.waiting[floor] ?? [];
+  const destinations = new Map();
+  let longestWait = 0;
+  for (const id of queue) {
+    const person = byId(t, id);
+    longestWait = Math.max(longestWait, t.tick - person.waitFrom);
+    const destination = person.leg.floor;
+    destinations.set(destination, (destinations.get(destination) ?? 0) + 1);
+  }
+  return {
+    waiting: queue.length,
+    longestWaitMinutes: longestWait / TICKS_PER_MINUTE,
+    destinations: [...destinations].sort(([first], [second]) => first - second),
   };
 }
 
