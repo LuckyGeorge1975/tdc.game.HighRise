@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT } from '../game/simulation.js';
+import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend } from '../game/simulation.js';
 import {
   TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
   queueOnFloor, restoreTraffic, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
@@ -199,10 +199,10 @@ test('Wer in der Lobby zu lange wartet, gibt auf; ein ausreichender Aufzug verhi
 });
 
 test('Dauerhaft überlastete Räume warnen, dann ziehen die Mieter aus', () => {
-  const game = tower(12);
+  const game = tower(15);
   const traffic = createTraffic(game, { seed: 2, cars: 1 });
   const events = [];
-  for (let day = 0; day < 6; day++) {
+  for (let day = 0; day < 8; day++) {
     runTicks(traffic, TICKS_PER_DAY);
     const fresh = traffic.events.splice(0);
     events.push(...fresh);
@@ -213,7 +213,7 @@ test('Dauerhaft überlastete Räume warnen, dann ziehen die Mieter aus', () => {
   assert.ok(events.some(event => event.type === 'warning'));
   const moved = events.filter(event => event.type === 'moveout');
   assert.ok(moved.length > 0);
-  assert.ok(game.floors.flat().length < 11 * 3);
+  assert.ok(game.floors.flat().length < 14 * 3);
   assert.equal(new Set(moved.map(event => `${event.floor}:${event.start}`)).size, moved.length, 'kein Raum zieht zweimal aus');
 });
 
@@ -371,4 +371,36 @@ test('Ein laufender Wartungsausfall übersteht Speichern und Laden, kaputte Wert
   assert.deepEqual(restored.cars[1].service, traffic.cars[1].service);
   saved.cars[1].service = { from: 10, until: 5 };
   assert.equal(restoreTraffic(game, saved), null);
+});
+
+test('Wochenende: Büros bleiben leer, Wohnungen sind lebhafter, und Verwarnungen ruhen', () => {
+  const game = tower(15);
+  const traffic = createTraffic(game, { seed: 2, cars: 1 });
+  const boardings = [];
+  const strikesAtEnd = [];
+  for (let day = 0; day < 7; day++) {
+    runTicks(traffic, TICKS_PER_DAY - 1);
+    boardings.push(traffic.day.boardings);
+    runTicks(traffic, 1);
+    strikesAtEnd.push(JSON.stringify(traffic.strikes));
+  }
+  assert.ok(boardings[5] < boardings[2] / 2, `Samstag ${boardings[5]} vs Mittwoch ${boardings[2]}`);
+  assert.ok(boardings[6] < boardings[2] / 2);
+  assert.equal(strikesAtEnd[5], strikesAtEnd[4], 'Samstag ändert keine Verwarnungen');
+  assert.equal(strikesAtEnd[6], strikesAtEnd[4], 'Sonntag ändert keine Verwarnungen');
+});
+
+test('Samstags arbeiten fast keine Büropersonen, Bewohner sind tagsüber unterwegs', () => {
+  const traffic = createTraffic(tower(6), { seed: 4, cars: 2, minute: 5 * 1440 + 11 * 60 });
+  assert.equal(weekdayOf(5), 5);
+  run(traffic, at(2), true);
+  const offices = traffic.persons.filter(p => p.kind === 'office');
+  assert.ok(offices.filter(p => p.state !== 'away').length <= offices.length * 0.25);
+  const flats = traffic.persons.filter(p => p.kind === 'flat');
+  assert.ok(flats.some(p => p.state === 'away'));
+});
+
+test('Wochentage zählen ab Montag', () => {
+  assert.deepEqual([0, 1, 4, 5, 6, 7].map(day => WEEKDAYS[weekdayOf(day)]), ['Mo', 'Di', 'Fr', 'Sa', 'So', 'Mo']);
+  assert.ok(isWeekend(5) && isWeekend(6) && !isWeekend(4) && !isWeekend(7));
 });

@@ -44,6 +44,7 @@ h1 span { color: var(--accent); }
 }
 .controls { gap: 12px; }
 .clock { gap: 10px; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.clock #weekday { color: var(--text); font-weight: 650; }
 .clock time { color: var(--text); font: 650 14px ui-monospace, monospace; }
 .speed { padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: #111820; }
 .speed button, .icon-button {
