@@ -7,11 +7,27 @@ export const MAX_LIFT = 3;
 export const ROOM_TYPES = {
   office: { name: 'Büro', width: 3, cost: 4500, income: 24, people: 8, icon: 'office', tag: 'Arbeit', available: 1 },
   flat: { name: 'Wohnung', width: 3, cost: 3800, income: 19, people: 5, icon: 'flat', tag: 'Wohnen', available: 1 },
-  shop: { name: 'Laden', width: 2, cost: 2800, income: 17, people: 3, icon: 'shop', tag: 'Handel', available: 1 },
-  cafe: { name: 'Café', width: 2, cost: 5200, income: 30, people: 4, icon: 'cafe', tag: 'Freizeit', available: 2 },
-  restaurant: { name: 'Restaurant', width: 3, cost: 9000, income: 46, people: 5, icon: 'restaurant', tag: 'Gastro', available: 3 },
+  shop: { name: 'Laden', width: 2, cost: 2800, income: 17, people: 3, icon: 'shop', tag: 'Handel', available: 1, visitors: 12 },
+  cafe: { name: 'Café', width: 2, cost: 5200, income: 30, people: 4, icon: 'cafe', tag: 'Freizeit', available: 2, visitors: 16 },
+  restaurant: { name: 'Restaurant', width: 3, cost: 9000, income: 46, people: 5, icon: 'restaurant', tag: 'Gastro', available: 3, visitors: 24 },
   hotel: { name: 'Hotel', width: 3, cost: 10800, income: 30, people: 6, icon: 'hotel', tag: 'Gäste', available: 4 },
 };
+// Besuche pro Tag und Person aus diesen Räumen bei Läden, Cafés und Restaurants (Mittag, Abend).
+export const VISIT_RATE = { office: 0.8, flat: 0.35, hotel: 0.5 };
+
+// Läden, Cafés und Restaurants leben von Kundschaft aus dem Haus: Ihre Miete wird mit dem Anteil
+// ihrer Besucherplätze gewichtet, den die übrigen Räume tatsächlich füllen können (0 bis 1).
+export function venueDemand(state) {
+  let supply = 0;
+  let capacity = 0;
+  for (const room of state.floors.flat()) {
+    const info = ROOM_TYPES[room.type];
+    if (info.visitors) capacity += info.visitors;
+    else supply += info.people * (VISIT_RATE[room.type] ?? 0);
+  }
+  return capacity ? Math.min(1, supply / capacity) : 1;
+}
+
 // Räume, die den Turm angenehmer machen (heben die Zufriedenheit).
 export const AMENITIES = ['cafe', 'restaurant'];
 export const GOALS = [
@@ -152,7 +168,9 @@ export function advanceHour(state, live) {
   }
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
-  const rent = state.floors.flat().reduce((total, room) => total + ROOM_TYPES[room.type].income, 0);
+  const demand = venueDemand(state);
+  const rent = state.floors.flat().reduce((total, room) =>
+    total + ROOM_TYPES[room.type].income * (ROOM_TYPES[room.type].visitors ? demand : 1), 0);
   const net = Math.round(rent * (live?.reliability ?? 1) * (0.55 + state.satisfaction / 200)) - (state.floors.length * 3 + state.lift * 4);
   state.cash += net;
   if (clock === 0) appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);

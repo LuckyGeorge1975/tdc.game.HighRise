@@ -2,7 +2,7 @@ import { drawIcons } from './icons.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
-  upgradeLift, advanceHour, unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
+  upgradeLift, advanceHour, venueDemand, unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, MAX_CATCH_UP_TICKS, elapsedTrafficTicks, createTraffic, restoreTraffic,
@@ -435,6 +435,8 @@ function updateTrafficInfo() {
   byId('riders').textContent = `${info.riders} / ${traffic.cars.length * traffic.config.carCapacity}`;
   byId('give-ups').textContent = `${info.giveUps} Pers.`;
   const atRisk = Object.keys(traffic.strikes).length;
+  const hasVenues = state.floors.some(floor => floor.some(room => ROOM_TYPES[room.type].visitors));
+  byId('venue-demand').textContent = hasVenues ? `${Math.round(venueDemand(state) * 100)} %` : '–';
   byId('at-risk').textContent = atRisk ? `${atRisk} Räume` : 'keine';
   byId('at-risk').classList.toggle('warning', atRisk > 0);
   byId('wait-avg').textContent = info.boardings ? `${minutes.format(info.avgWaitMinutes)} min` : '–';
