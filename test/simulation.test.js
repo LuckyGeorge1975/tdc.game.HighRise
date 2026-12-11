@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, SHAFT,
+  newGame, loadGame, population, roomAt, buildRoom, demolishRoom, buildFloor,
+  upgradeLift, liftCapacity, advanceHour,
+} from '../game/simulation.js';
+
+test('Bau verändert Budget und Belegung erst bei einem gültigen Bauplatz', () => {
+  const state = newGame();
+  const before = structuredClone(state);
+  for (const [type, floor, column] of [
+    ['office', 2, SHAFT - 1], ['office', 0, 0], ['office', 2, COLUMNS - 1],
+    ['office', 2, 6], ['office', 4, 0], ['cafe', 2, 0],
+  ]) assert.ok(buildRoom(state, type, floor, column));
+  assert.deepEqual(state, before);
+  assert.equal(buildRoom(state, 'office', 2, 0), '');
+  assert.equal(state.cash, before.cash - ROOM_TYPES.office.cost);
+  assert.equal(population(state), population(before) + ROOM_TYPES.office.people);
+  assert.equal(roomAt(state, 2, 2).type, 'office');
+  assert.equal(demolishRoom(state, 2, 2), '');
+  assert.equal(population(state), population(before));
+  assert.equal(roomAt(state, 2, 0), undefined);
+  assert.ok(demolishRoom(state, 2, 2));
+});
+
+test('Budget und Maximalhöhe begrenzen den Ausbau', () => {
+  const state = newGame();
+  state.cash = FLOOR_COST - 1;
+  assert.ok(buildFloor(state));
+  state.cash = MAX_FLOORS * FLOOR_COST;
+  while (state.floors.length < MAX_FLOORS) assert.equal(buildFloor(state), '');
+  assert.ok(buildFloor(state));
+  state.cash = 0;
+  assert.ok(buildRoom(state, 'office', 2, 0));
+  assert.ok(upgradeLift(state));
+});
+
+test('Pendlerverkehr reagiert auf Aufzugsausbau und Stoßzeiten', () => {
+  const state = newGame();
+  assert.equal(buildRoom(state, 'office', 2, 0), '');
+  assert.equal(buildRoom(state, 'office', 2, 9), '');
+  const start = state.cash;
+  advanceHour(state);
+  assert.ok(state.queue > 0);
+  assert.ok(state.cash > start);
+  const oldCapacity = liftCapacity(state);
+  assert.equal(upgradeLift(state), '');
+  assert.equal(upgradeLift(state), '');
+  assert.ok(upgradeLift(state));
+  assert.ok(liftCapacity(state) > oldCapacity);
+  advanceHour(state);
+  assert.equal(state.queue, 0);
+});
+
+test('Stadtziele sind erreichbar, Prämien einmalig und das Café wird freigeschaltet', () => {
+  const state = newGame();
+  state.cash = 2 * LIFT_COST + LIFT_COST + 500000;
+  upgradeLift(state);
+  upgradeLift(state);
+  for (const goal of GOALS) {
+    while (state.floors.length < goal.floors) assert.equal(buildFloor(state), '');
+    for (let floor = 1; floor < state.floors.length && population(state) < goal.population; floor++) {
+      for (const column of [0, 6, 9]) {
+        if (!roomAt(state, floor, column)) buildRoom(state, 'office', floor, column);
+      }
+    }
+    const before = state.cash;
+    advanceHour(state);
+    assert.ok(state.cash >= before + goal.reward);
+  }
+  assert.equal(state.milestone, GOALS.length);
+  assert.equal(buildRoom(state, 'cafe', 1, 3), '');
+  const before = state.cash;
+  advanceHour(state);
+  assert.ok(state.cash - before < GOALS[0].reward);
+});
+
+test('Spielstände lassen sich laden, ungültige Raster fallen auf einen neuen Turm zurück', () => {
+  const state = newGame();
+  buildFloor(state);
+  assert.deepEqual(loadGame(JSON.stringify(state)), state);
+  for (const raw of [null, '{}', '{', '{"version":0}']) assert.deepEqual(loadGame(raw), newGame());
+  state.floors[1].push({ type: 'office', start: 5 });
+  assert.deepEqual(loadGame(JSON.stringify(state)), newGame());
+});

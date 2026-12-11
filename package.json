@@ -1,0 +1,19 @@
+{
+  "name": "highrise",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "build": "node scripts/build.js",
+    "test": "node --test test/simulation.test.js",
+    "test:browser": "playwright test",
+    "verify": "npm test && npm run build && npm run test:browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}
