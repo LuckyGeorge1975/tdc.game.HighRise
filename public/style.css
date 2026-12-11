@@ -1,0 +1,86 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #101923;
+  color: #eef4f3;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+
+.site-header, main, footer {
+  width: min(100% - 3rem, 1100px);
+  margin: 0 auto;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.75rem 0;
+  border-bottom: 1px solid #293844;
+}
+
+.brand {
+  color: #f2f7f5;
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: .12em;
+  text-decoration: none;
+}
+
+.brand span, .eyebrow { color: #7ed4b1; }
+.brand span { font-size: .65rem; }
+.status, .game-label {
+  color: #b7c8c8;
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .1em;
+}
+
+.intro { padding: 5rem 0 3rem; }
+.eyebrow { font-size: .7rem; font-weight: 700; letter-spacing: .16em; }
+h1 { margin: 1rem 0; font-size: clamp(2.8rem, 7vw, 5rem); line-height: 1.05; letter-spacing: -.05em; }
+.intro > p:last-child { color: #b7c8c8; font-size: 1.1rem; }
+
+.game {
+  border: 1px solid #344753;
+  border-radius: .75rem;
+  overflow: hidden;
+  background: #182630;
+}
+
+.game-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 1.5rem;
+}
+
+.game-header .eyebrow { margin: 0 0 .4rem; }
+h2 { margin: 0; font-size: 1.1rem; }
+.game-area {
+  display: flex;
+  min-height: 330px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  text-align: center;
+  background: linear-gradient(#1b303a, #223e44);
+}
+
+.tower { width: 90px; padding: 8px; border: 2px solid #7ed4b1; border-radius: 4px 4px 0 0; }
+.tower div { height: 20px; margin: 4px 0; border: 1px solid #7ed4b1; background: #345b59; }
+.game-area p { margin: 1.5rem 0 .3rem; font-weight: 700; }
+.game-area span { color: #b7c8c8; font-size: .9rem; }
+footer { padding: 2rem 0; color: #a4b7b9; font-size: .75rem; letter-spacing: .05em; }
+footer span { color: #7ed4b1; }
+
+@media (max-width: 480px) {
+  .intro { padding-top: 3rem; }
+  .game-header { align-items: flex-start; flex-direction: column; }
+}

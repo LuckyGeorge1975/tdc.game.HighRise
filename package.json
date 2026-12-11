@@ -1,0 +1,10 @@
+{
+  "name": "highrise-game",
+  "version": "1.0.0",
+  "description": "A starting point for a tower management web game",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "type": "commonjs",
+  "private": true
+}
