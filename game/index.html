@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111820">
+  <title>HighRise – Dein Turm. Deine Stadt.</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="brand-icon" data-icon="tower"></span><h1>High<span>Rise</span></h1><span class="brand-sub">Turm-Simulation</span></div>
+    <div class="controls">
+      <span class="clock"><span id="day"></span><time id="clock"></time></span>
+      <div class="speed" role="group" aria-label="Spieltempo">
+        <button type="button" data-speed="0" aria-label="Pause" title="Pause" data-icon="pause"></button>
+        <button type="button" data-speed="1" aria-label="Normales Tempo" title="Normales Tempo" data-icon="play"></button>
+        <button type="button" data-speed="3" aria-label="Dreifaches Tempo" title="Dreifaches Tempo" data-icon="fast"></button>
+      </div>
+      <button id="help-open" class="icon-button" aria-label="Spielhilfe" title="Spielhilfe" data-icon="help"></button>
+    </div>
+  </header>
+
+  <main>
+    <div class="overview" aria-label="Kennzahlen">
+      <div class="metric money"><span class="metric-icon" data-icon="wallet"></span><div><span>Kontostand</span><strong id="cash"></strong></div></div>
+      <div class="metric"><span class="metric-icon" data-icon="people"></span><div><span>Belegung</span><strong id="population"></strong></div></div>
+      <div class="metric"><span class="metric-icon" data-icon="smile"></span><div><span>Zufriedenheit</span><strong id="satisfaction"></strong></div></div>
+      <div class="metric"><span class="metric-icon" data-icon="layers"></span><div><span>Stockwerke</span><strong id="floor-count"></strong></div></div>
+    </div>
+
+    <div class="layout">
+      <aside class="panel construction" aria-labelledby="construction-title">
+        <h2 id="construction-title"><span data-icon="hammer"></span>Bauen</h2>
+        <div class="build-list" id="build-list"></div>
+        <div class="build-actions">
+          <button type="button" id="floor-build" class="tool"><span class="tool-icon utility" data-icon="layers"></span><span class="tool-copy"><strong>Stockwerk</strong><small>Über dem Dach</small></span><b id="floor-price"></b></button>
+          <button type="button" id="lift-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Aufzug</strong><small id="lift-label"></small></span><b id="lift-price"></b></button>
+          <button type="button" id="demolish" class="tool" aria-pressed="false"><span class="tool-icon utility" data-icon="close"></span><span class="tool-copy"><strong>Abriss</strong><small>Raum entfernen</small></span></button>
+        </div>
+        <p class="build-note">Wähle einen Raum und klicke auf ein freies Feld. <kbd>Esc</kbd> bricht die Auswahl ab.</p>
+      </aside>
+
+      <section class="blueprint panel" aria-labelledby="tower-title">
+        <header class="blueprint-head"><div><span class="blueprint-title-dot"></span><h2 id="tower-title">Turmansicht</h2></div><span id="drawing-caption"></span></header>
+        <div id="viewport" class="viewport" role="region" aria-label="Baufläche" tabindex="0">
+          <div class="scene">
+            <div class="skyline" aria-hidden="true"></div>
+            <div class="tower">
+              <div id="rooftop" class="rooftop"></div>
+              <div id="tower-grid" class="tower-grid"></div>
+              <div class="foundation"></div>
+            </div>
+          </div>
+        </div>
+        <footer class="blueprint-footer"><span id="message" role="status"></span><span class="save-state" id="save-state"></span></footer>
+      </section>
+
+      <aside class="panel operations" aria-label="Turmbetrieb">
+        <section class="goal">
+          <h2><span data-icon="target"></span>Stadtziel</h2>
+          <h3 id="goal-title"></h3>
+          <div id="goal-steps" class="goal-steps"></div>
+          <div id="goal-reward" class="reward"></div>
+        </section>
+        <section class="transport">
+          <h2><span data-icon="lift"></span>Aufzugsverkehr</h2>
+          <div class="transport-row"><span>Wartende</span><strong id="queue"></strong></div>
+          <div class="transport-row"><span>Kapazität / Stunde</span><strong id="capacity"></strong></div>
+        </section>
+        <section class="activity">
+          <h2><span data-icon="activity"></span>Chronik</h2>
+          <ul id="history"></ul>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="help">
+    <form method="dialog"><button class="icon-button dialog-close" aria-label="Spielhilfe schließen" data-icon="close"></button></form>
+    <h2>Dein Turm. Deine Stadt.</h2>
+    <p>Baue Räume und Stockwerke, um Menschen anzuziehen. Mieten bringen jede Spielstunde Einnahmen. Der Betrieb kostet Geld.</p>
+    <p>Plane um den mittleren Aufzug herum. Wenn sich zu Stoßzeiten Warteschlangen bilden, sinkt die Zufriedenheit. Ein Aufzugsausbau erhöht die Kapazität.</p>
+    <p>Mit dem Abrisswerkzeug räumst du einen Raum für einen Neubau. Die Baukosten bleiben ausgegeben.</p>
+    <p>Erfülle die Stadtziele für Bauprämien und schalte mit dem ersten Ziel das Café frei. Dein Spielstand wird in diesem Browser gespeichert.</p>
+    <p>Auf der Baufläche wechselst du mit den Pfeiltasten das Feld. Mit Enter baust du, mit Esc hebst du die Raumauswahl auf.</p>
+    <button id="reset" type="button" class="reset-button">Spielstand zurücksetzen</button>
+  </dialog>
+</body>
+</html>
