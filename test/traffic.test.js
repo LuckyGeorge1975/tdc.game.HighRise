@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT } from '../game/simulation.js';
 import {
   TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars,
-  queueOnFloor,
+  queueOnFloor, restoreTraffic,
 } from '../game/traffic.js';
 
 function tower(floors, rooms = [['office', 0], ['office', 6], ['flat', 9]]) {
@@ -40,10 +40,22 @@ test('Der Zustand ist serialisierbar und läuft nach dem Laden identisch weiter'
   const game = tower(5);
   const a = createTraffic(game, { seed: 3 });
   runTicks(a, at(10));
-  const b = JSON.parse(JSON.stringify(a));
+  game.hour = 10;
+  const b = restoreTraffic(game, JSON.parse(JSON.stringify(a)));
+  assert.deepEqual(b, a);
+  assert.equal(b.strikes, game.strikes);
   runTicks(a, at(5));
   runTicks(b, at(5));
   assert.deepEqual(a, b);
+});
+
+test('Unpassende oder beschädigte Verkehrsdaten werden verworfen', () => {
+  const game = newGame();
+  const traffic = createTraffic(game, { minute: game.hour * 60 });
+  assert.equal(restoreTraffic(game, undefined), null);
+  assert.equal(restoreTraffic(game, { ...traffic, tick: at(9) }), null);
+  assert.equal(restoreTraffic(game, { ...traffic, waiting: { 0: [traffic.nextId] } }), null);
+  assert.equal(restoreTraffic(game, { ...traffic, persons: [] }), null);
 });
 
 test('Eine Person fährt in ihr Büro, wartet dabei und geht abends wieder', () => {

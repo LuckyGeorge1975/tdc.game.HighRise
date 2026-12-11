@@ -6,7 +6,7 @@
 // Traffic-State liegt, damit gleiche Seeds gleiche Tage ergeben.
 //
 // Zeit: 1 Tick = 10 Spielsekunden, 1 Tag = 8640 Ticks.
-import { SHAFT, ROOM_TYPES } from './simulation.js';
+import { COLUMNS, SHAFT, ROOM_TYPES, population, roomAt } from './simulation.js';
 
 export const TICKS_PER_MINUTE = 6;
 export const TICKS_PER_HOUR = 60 * TICKS_PER_MINUTE;
@@ -59,6 +59,73 @@ export function setCars(t, count) {
 }
 
 const roomCenter = room => room.start + (ROOM_TYPES[room.type].width - 1) / 2;
+
+const isIntegerBetween = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
+const isNonnegative = value => Number.isFinite(value) && value >= 0;
+const isDay = day => day && Object.keys(freshDay()).every(key => isNonnegative(day[key]));
+
+// Ältere Spielstände starten den Verkehr zur gespeicherten Spielstunde neu.
+export function restoreTraffic(game, saved) {
+  if (!saved || saved.version !== 1 || !Number.isSafeInteger(saved.tick) ||
+      Math.floor(saved.tick / TICKS_PER_HOUR) !== game.hour ||
+      !isIntegerBetween(saved.rng, 0, 0xffffffff) || !isIntegerBetween(saved.nextId, 1, Number.MAX_SAFE_INTEGER) ||
+      !Array.isArray(saved.persons) || saved.persons.length !== population(game) ||
+      !Array.isArray(saved.cars) || saved.cars.length !== game.lift ||
+      !saved.waiting || typeof saved.waiting !== 'object' || Array.isArray(saved.waiting) ||
+      !isDay(saved.day) || (saved.lastDay !== null && !isDay(saved.lastDay))) return null;
+
+  const top = game.floors.length - 1;
+  const validFloor = floor => isIntegerBetween(floor, 0, top);
+  const validLeg = leg => leg && isIntegerBetween(leg.at, 0, TICKS_PER_DAY - 1) &&
+    validFloor(leg.floor) && isNonnegative(leg.x) && leg.x < COLUMNS &&
+    (leg.out === undefined || (leg.out === true && leg.floor === 0 && leg.x === ENTRANCE_X));
+  const ids = new Set();
+  const slots = new Set();
+
+  for (const person of saved.persons) {
+    if (!person || !isIntegerBetween(person.id, 1, saved.nextId - 1) || ids.has(person.id) ||
+        !validFloor(person.roomFloor) || !isIntegerBetween(person.roomStart, 0, COLUMNS - 1)) return null;
+    const room = roomAt(game, person.roomFloor, person.roomStart);
+    if (!room || room.start !== person.roomStart || room.type !== person.kind ||
+        !isIntegerBetween(person.slot, 0, ROOM_TYPES[room.type].people - 1) || person.homeX !== roomCenter(room)) return null;
+    const slot = `${person.roomFloor}:${person.roomStart}:${person.slot}`;
+    if (slots.has(slot) || !validFloor(person.floor) || !isNonnegative(person.x) || person.x >= COLUMNS ||
+        !['idle', 'away', 'walking', 'waiting', 'riding'].includes(person.state) ||
+        !['', 'toShaft', 'final'].includes(person.stage) ||
+        !Number.isSafeInteger(person.timer) || !isIntegerBetween(person.waitFrom, 0, saved.tick) ||
+        ![person.stress, person.peak, person.lastPeak].every(value => isNonnegative(value) && value <= 100) ||
+        !Array.isArray(person.plan) || !person.plan.every(validLeg) ||
+        !isIntegerBetween(person.planIdx, 0, person.plan.length)) return null;
+    const inTransit = ['walking', 'waiting', 'riding'].includes(person.state);
+    if (inTransit ? !validLeg(person.leg) : person.leg !== null) return null;
+    if (person.state === 'walking' && !['toShaft', 'final'].includes(person.stage)) return null;
+    ids.add(person.id);
+    slots.add(slot);
+  }
+
+  for (const [floor, queue] of Object.entries(saved.waiting)) {
+    if (!validFloor(Number(floor)) || String(Number(floor)) !== floor || !Array.isArray(queue)) return null;
+  }
+  for (const car of saved.cars) {
+    if (!car || !validFloor(car.floor) || ![-1, 0, 1].includes(car.dir) ||
+        !['idle', 'doors', 'moving'].includes(car.phase) ||
+        (car.phase === 'moving' && (!car.dir || !validFloor(car.floor + car.dir))) ||
+        !isIntegerBetween(car.timer, 0, Math.max(DEFAULTS.moveTicks, DEFAULTS.doorTicks)) ||
+        !Array.isArray(car.load)) return null;
+  }
+
+  const restored = {
+    ...saved, config: { ...DEFAULTS, cars: game.lift }, strikes: game.strikes,
+    events: [], venues: [],
+  };
+  try {
+    checkInvariants(restored);
+  } catch {
+    return null;
+  }
+  syncPopulation(restored, game);
+  return restored;
+}
 
 // Gleicht die Personen mit dem Raster ab: neue Räume bekommen Personen,
 // abgerissene Räume verlieren sie. Aufrufen nach jedem Bau oder Abriss.

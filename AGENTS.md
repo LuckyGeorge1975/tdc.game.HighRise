@@ -31,7 +31,7 @@ Richtwerte (Seed 1, 3 Räume je Etage): 8 Etagen mit 1 Kabine laufen ruhig, 12 E
 
 ## Prüfstand, bekannte Lücken und nächste Schritte
 1. **Browserprüfung:** Playwright prüft die Kabinenkapazität, die Auswahl einer Etage, Abriss mit Wiederherstellung und den Bau per Touch bei 320 Pixeln.
-2. **Verkehrszustand wird nicht gespeichert**, nur `state.strikes`. Beim Laden baut `startTraffic` die Personen aus der Spielstunde neu auf (Seed = Stunde + 1). Stresshistorie geht verloren.
+2. **Spielstand:** Kabinen, Personen, Warteschlangen, Stress und Zufallszustand werden zusammen mit dem Turm gespeichert. Fehlen die Verkehrsdaten oder passen sie nicht zum Turm, startet der Verkehr zur gespeicherten Spielstunde neu.
 3. **Altes Stundenmodell** (`liftCapacity`, `else`-Zweig in `advanceHour`) ist nur noch für Tests da. Entweder entfernen und die Tests auf `live` umstellen oder bewusst behalten.
 4. **Hintergrund-Tabs pausieren das Spiel** (requestAnimationFrame). Gewünscht wäre ein begrenzter Nachlauf beim Zurückkehren.
 5. **Express-/Lokalzonen, zweiter Schacht, Treppen, Sky-Lobby** sind nicht umgesetzt. Der Schacht liegt fest auf Spalte `SHAFT`.
