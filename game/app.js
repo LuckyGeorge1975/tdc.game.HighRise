@@ -28,6 +28,7 @@ const roomButtons = new Map();
 const speedButtons = document.querySelectorAll('[data-speed]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const MAX_FRAME_MS = 250;
+const CAR_MS_PER_FLOOR = 160;
 let state = newGame();
 try {
   state = loadGame(localStorage.getItem(saveKey));
@@ -40,6 +41,7 @@ let preview = [];
 let traffic;
 let savedTrafficTick;
 let liftCars = [];
+let displayedCarFloors = [];
 let landings = [];
 let carry = 0;
 let lastFrame = null;
@@ -53,6 +55,7 @@ function startTraffic() {
   traffic = restoreTraffic(state, state.traffic) ??
     createTraffic(state, { seed: state.hour + 1, minute: state.hour * 60, cars: state.lift, strikes: state.strikes });
   delete state.traffic;
+  displayedCarFloors = [];
   carry = 0;
   lastFrame = null;
   hiddenSince = null;
@@ -476,11 +479,18 @@ function ensureCars() {
   });
 }
 
-function renderTraffic(alpha) {
+function renderTraffic(alpha, elapsed = 0) {
   if (reducedMotion.matches) alpha = 0;
+  const maxCarTravel = elapsed * state.speed / CAR_MS_PER_FLOOR;
   traffic.cars.forEach((car, index) => {
-    const carFloor = car.floor + (car.phase === 'moving' ? car.dir * alpha : 0);
-    liftCars[index].style.setProperty('--car-y', `${surface(carFloor)}px`);
+    const target = car.floor + (car.phase === 'moving' ? car.dir * alpha : 0);
+    const previous = displayedCarFloors[index] ?? target;
+    const delta = target - previous;
+    // Das Bewegungstempo der Anzeige beeinflusst die Verkehrssimulation nicht.
+    const displayed = reducedMotion.matches || Math.abs(delta) <= maxCarTravel ? target :
+      previous + Math.sign(delta) * maxCarTravel;
+    displayedCarFloors[index] = displayed;
+    liftCars[index].style.setProperty('--car-y', `${surface(displayed)}px`);
     liftCars[index].textContent = car.load.length || '';
   });
   const alive = new Set();
@@ -562,6 +572,7 @@ function resumeClock() {
   lastFrame = now;
   if (!speed || !state.speed) return;
   advanceElapsed(Date.now() - time, speed, MAX_CATCH_UP_TICKS);
+  displayedCarFloors = [];
   renderTraffic(carry);
   updateTrafficInfo();
   saveTrafficProgress();
@@ -573,7 +584,7 @@ function frame(now) {
     lastFrame = now;
     if (state.speed) {
       advanceElapsed(elapsed, state.speed);
-      renderTraffic(carry);
+      renderTraffic(carry, elapsed);
       if (++trafficInfoFrame % 6 === 0) updateTrafficInfo();
     }
   }

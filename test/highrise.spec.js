@@ -168,6 +168,34 @@ test('Der Verkehr setzt eine laufende Aufzugfahrt nach dem Neuladen fort', async
   expect(await savedTick()).toBeGreaterThan(traffic.tick);
 });
 
+test('Eine Kabine bleibt im normalen Tempo sichtbar zwischen den Etagen und hält bei Pause an', async ({ page }) => {
+  const game = { ...newGame(), hour: 0, speed: 0 };
+  const traffic = createTraffic(game, { seed: 9 });
+  Object.assign(traffic.cars[0], { floor: 0, dir: 1, phase: 'moving', timer: 1 });
+  await page.addInitScript(saved => {
+    localStorage.setItem('highrise.save.v1', saved);
+  }, JSON.stringify({ ...game, traffic }));
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
+  await page.goto('./');
+
+  const car = page.locator('.lift-car').first();
+  const y = () => car.evaluate(el => parseFloat(el.style.getPropertyValue('--car-y')));
+  const lower = await y();
+  await page.getByRole('button', { name: 'Normales Tempo', exact: true }).evaluate(button => button.click());
+  await page.clock.runFor(64);
+  const between = await y();
+  expect(between - lower).toBeGreaterThan(8);
+  expect(between - lower).toBeLessThan(35);
+  await page.getByRole('button', { name: 'Pause', exact: true }).evaluate(button => button.click());
+  await page.clock.runFor(200);
+  expect(await y()).toBe(between);
+  await page.getByRole('button', { name: 'Normales Tempo', exact: true }).evaluate(button => button.click());
+  await page.clock.runFor(180);
+  expect(await y() - lower).toBeGreaterThan(55);
+});
+
 test('Der Tab holt die Zeit einmalig nach und respektiert die Spielpause', async ({ page }) => {
   const game = { ...newGame(), hour: 21, speed: 3 };
   await page.addInitScript(saved => {
