@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { ROOM_TYPES } from '../game/simulation.js';
+import { ROOM_TYPES, newGame } from '../game/simulation.js';
+import { createTraffic, tick, TICKS_PER_HOUR } from '../game/traffic.js';
 
 test('Build unter dem Pages-Pfad, Bauwerkzeuge und gespeicherter Spielstand', async ({ page }) => {
   const errors = [];
@@ -110,4 +111,30 @@ test('Restaurantname und Sperrhinweis überlappen sich bei 375 Pixeln nicht', as
     const price = textBounds('b');
     return name.right <= price.left || name.bottom <= price.top;
   })).toBe(true);
+});
+
+test('Der Verkehr setzt eine laufende Aufzugfahrt nach dem Neuladen fort', async ({ page }) => {
+  const game = { ...newGame(), speed: 0 };
+  const traffic = createTraffic(game, { seed: 9, minute: game.hour * 60 });
+  const limit = traffic.tick + TICKS_PER_HOUR;
+  while (!traffic.cars[0].load.length && traffic.tick < limit) tick(traffic);
+  const riders = traffic.cars[0].load.length;
+  expect(riders).toBeGreaterThan(0);
+
+  await page.addInitScript(saved => {
+    if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+  }, JSON.stringify({ ...game, traffic }));
+  await page.clock.install();
+  await page.goto('./');
+  await expect(page.locator('#riders')).toHaveText(`${riders} / 8`);
+  await page.reload();
+  await expect(page.locator('#riders')).toHaveText(`${riders} / 8`);
+  const savedTick = () => page.evaluate(() => JSON.parse(localStorage.getItem('highrise.save.v1')).traffic.tick);
+  expect(await savedTick()).toBe(traffic.tick);
+
+  await page.getByRole('button', { name: 'Normales Tempo', exact: true }).click();
+  await page.clock.runFor(450);
+  expect(await savedTick()).toBe(traffic.tick);
+  await page.reload();
+  expect(await savedTick()).toBeGreaterThan(traffic.tick);
 });

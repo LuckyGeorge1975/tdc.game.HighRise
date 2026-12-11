@@ -5,7 +5,7 @@ import {
   upgradeLift, advanceHour, unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
 } from './simulation.js';
 import {
-  TICKS_PER_HOUR, createTraffic, syncPopulation, setCars, liveStats, queueOnFloor,
+  TICKS_PER_HOUR, createTraffic, restoreTraffic, syncPopulation, setCars, liveStats, queueOnFloor,
   tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
 
@@ -34,6 +34,7 @@ let selected = 'office';
 let focusCell = { floor: 2, column: 0 };
 let preview = [];
 let traffic;
+let savedTrafficTick;
 let liftCars = [];
 let landings = [];
 let carry = 0;
@@ -42,8 +43,10 @@ peopleLayer.className = 'people';
 peopleLayer.setAttribute('aria-hidden', 'true');
 const dots = new Map();
 
-function startTraffic() {  // nach Laden oder Neustart: Verkehr passend zur Spielstunde
-  traffic = createTraffic(state, { seed: state.hour + 1, minute: state.hour * 60, cars: state.lift, strikes: state.strikes });
+function startTraffic() {
+  traffic = restoreTraffic(state, state.traffic) ??
+    createTraffic(state, { seed: state.hour + 1, minute: state.hour * 60, cars: state.lift, strikes: state.strikes });
+  delete state.traffic;
   carry = 0;
 }
 
@@ -65,12 +68,22 @@ drawIcons();
 function save() {
   let label = 'Lokal gespeichert';
   try {
-    localStorage.setItem(saveKey, JSON.stringify(state));
+    localStorage.setItem(saveKey, JSON.stringify({ ...state, traffic }));
+    savedTrafficTick = traffic.tick;
   } catch {
     label = 'Spielstand nur für diese Sitzung';
   }
   byId('save-state').textContent = label;
 }
+
+function saveTrafficProgress() {
+  if (traffic.tick !== savedTrafficTick) save();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveTrafficProgress();
+});
+window.addEventListener('pagehide', saveTrafficProgress);
 
 function announce(message, error = false) {
   const status = byId('message');
