@@ -128,3 +128,12 @@ test('Restaurant und Hotel werden erst durch spätere Stadtziele frei und nennen
   assert.equal(buildRoom(state, 'hotel', 3, 6), '');
   assert.deepEqual(loadGame(JSON.stringify(state)), state);
 });
+
+test('Wirtschaftsrichtwerte: Hotel bleibt zwischen Büro und Gastronomie und amortisiert sich nicht schneller als ein Büro', () => {
+  const perCell = type => ROOM_TYPES[type].income / ROOM_TYPES[type].width;
+  const payback = type => ROOM_TYPES[type].cost / ROOM_TYPES[type].income;
+  assert.ok(perCell('hotel') > perCell('office'));
+  assert.ok(perCell('hotel') <= perCell('office') * 1.35);
+  assert.ok(perCell('hotel') < perCell('restaurant'));
+  assert.ok(payback('hotel') >= payback('office'));
+});
