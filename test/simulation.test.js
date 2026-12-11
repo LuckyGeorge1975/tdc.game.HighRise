@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, SHAFT,
-  newGame, loadGame, population, roomAt, buildRoom, demolishRoom, buildFloor,
+  newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
   upgradeLift, liftCapacity, advanceHour,
 } from '../game/simulation.js';
 
@@ -22,6 +22,30 @@ test('Bau verändert Budget und Belegung erst bei einem gültigen Bauplatz', () 
   assert.equal(population(state), population(before));
   assert.equal(roomAt(state, 2, 0), undefined);
   assert.ok(demolishRoom(state, 2, 2));
+});
+
+test('Abriss bleibt nach dem Laden rückgängig und späterer Fortschritt bleibt erhalten', () => {
+  const state = newGame();
+  assert.equal(demolishRoom(state, 1, 1), '');
+  const loaded = loadGame(JSON.stringify(state));
+  assert.equal(buildRoom(loaded, 'shop', 1, 3), '');
+  advanceHour(loaded);
+  const { cash, hour } = loaded;
+  assert.equal(undoDemolition(loaded), '');
+  assert.equal(roomAt(loaded, 1, 1).type, 'office');
+  assert.equal(roomAt(loaded, 1, 3).type, 'shop');
+  assert.equal(loaded.cash, cash);
+  assert.equal(loaded.hour, hour);
+  assert.ok(undoDemolition(loaded));
+});
+
+test('Abriss rückgängig überschreibt keinen Neubau auf demselben Platz', () => {
+  const state = newGame();
+  assert.equal(demolishRoom(state, 1, 1), '');
+  assert.equal(buildRoom(state, 'shop', 1, 2), '');
+  const loaded = loadGame(JSON.stringify(state));
+  assert.match(undoDemolition(loaded), /inzwischen bebaut/);
+  assert.deepEqual(loaded, state);
 });
 
 test('Budget und Maximalhöhe begrenzen den Ausbau', () => {

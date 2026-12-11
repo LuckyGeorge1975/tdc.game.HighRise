@@ -40,17 +40,23 @@ export function roomAt(state, floor, column) {
 }
 
 export function roomProblem(state, type, floor, column) {
+  if (!Object.hasOwn(ROOM_TYPES, type) || !Number.isInteger(column) || !Number.isInteger(floor)) return 'Wähle einen gültigen Bauplatz.';
   const room = ROOM_TYPES[type];
-  if (!room || !Number.isInteger(column) || !Number.isInteger(floor)) return 'Wähle einen gültigen Bauplatz.';
   if (state.milestone + 1 < room.available) return 'Schließe zuerst das erste Stadtziel ab.';
+  const problem = placementProblem(state, room.width, floor, column);
+  if (problem) return problem;
+  if (state.cash < room.cost) return 'Das Baubudget reicht nicht aus.';
+  return '';
+}
+
+function placementProblem(state, width, floor, column) {
   if (floor === 0) return 'Das Erdgeschoss bleibt der Empfang.';
   if (!state.floors[floor]) return 'Baue zuerst ein Stockwerk.';
-  if (column < 0 || column + room.width > COLUMNS) return 'Hier ist der Raum zu breit.';
-  for (let cell = column; cell < column + room.width; cell++) {
+  if (column < 0 || column + width > COLUMNS) return 'Hier ist der Raum zu breit.';
+  for (let cell = column; cell < column + width; cell++) {
     if (cell === SHAFT) return 'Der Aufzugsschacht muss frei bleiben.';
     if (roomAt(state, floor, cell)) return 'Dieser Bereich ist bereits bebaut.';
   }
-  if (state.cash < room.cost) return 'Das Baubudget reicht nicht aus.';
   return '';
 }
 
@@ -67,7 +73,20 @@ export function demolishRoom(state, floor, column) {
   const room = roomAt(state, floor, column);
   if (!room) return 'Wähle einen bestehenden Raum für den Abriss.';
   state.floors[floor] = state.floors[floor].filter(candidate => candidate !== room);
+  state.lastDemolition = { floor, room };
   appendEvent(state, `${ROOM_TYPES[room.type].name} in Etage ${floor} abgerissen.`);
+  return '';
+}
+
+export function undoDemolition(state) {
+  const demolition = state.lastDemolition;
+  if (!demolition) return 'Es gibt keinen Abriss zum Rückgängigmachen.';
+  const { floor, room } = demolition;
+  const info = ROOM_TYPES[room.type];
+  if (placementProblem(state, info.width, floor, room.start)) return 'Der frühere Platz ist inzwischen bebaut.';
+  state.floors[floor].push(room);
+  delete state.lastDemolition;
+  appendEvent(state, `${info.name} in Etage ${floor} wiederhergestellt.`);
   return '';
 }
 
@@ -143,6 +162,16 @@ export function loadGame(raw) {
     }
     saved.history = Array.isArray(saved.history) ? saved.history.filter(event =>
       Number.isSafeInteger(event?.hour) && event.hour >= 0 && typeof event.message === 'string').slice(0, 6) : [];
+    const demolition = saved.lastDemolition;
+    if (demolition) {
+      const { floor, room } = demolition;
+      const width = room && Object.hasOwn(ROOM_TYPES, room.type) ? ROOM_TYPES[room.type].width : 0;
+      if (!Number.isInteger(floor) || floor < 1 || floor >= saved.floors.length || !width ||
+          !Number.isInteger(room.start) || room.start < 0 || room.start + width > COLUMNS ||
+          (room.start <= SHAFT && room.start + width > SHAFT)) delete saved.lastDemolition;
+    } else {
+      delete saved.lastDemolition;
+    }
     return saved;
   } catch {
     return newGame();

@@ -2,7 +2,7 @@ import { drawIcons } from './icons.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
-  upgradeLift, liftCapacity, advanceHour, demolishRoom,
+  upgradeLift, liftCapacity, advanceHour, demolishRoom, undoDemolition,
 } from './simulation.js';
 
 const byId = id => document.getElementById(id);
@@ -30,7 +30,7 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
   button.type = 'button';
   button.className = 'tool';
   button.innerHTML = `<span class="tool-icon ${type}" data-icon="${info.icon}"></span><span class="tool-copy"><strong>${info.name}</strong><small></small></span><b></b>`;
-  button.addEventListener('click', () => selectTool(selected === type ? null : type));
+  button.addEventListener('click', () => selectTool(type));
   byId('build-list').append(button);
   roomButtons.set(type, button);
 }
@@ -56,8 +56,8 @@ function selectTool(type) {
   selected = type;
   clearPreview();
   updateTools();
-  if (type === 'demolish') announce('Abriss ausgewählt · Bestehenden Raum wählen');
-  else announce(type ? `${ROOM_TYPES[type].name} ausgewählt · Freien Bauplatz wählen` : 'Bauwerkzeug abgewählt.');
+  if (type === 'demolish') announce('Wähle einen bestehenden Raum für den Abriss.');
+  else announce(type ? 'Wähle ein freies Feld als Startpunkt.' : 'Bauwerkzeug abgewählt.');
 }
 
 function updateTools() {
@@ -75,6 +75,10 @@ function updateTools() {
   byId('lift-price').textContent = state.lift >= MAX_LIFT ? 'Maximum' : money(state.lift * LIFT_COST);
   byId('lift-label').textContent = `Ausbau ${state.lift} / ${MAX_LIFT}`;
   byId('demolish').setAttribute('aria-pressed', String(selected === 'demolish'));
+  const tool = ROOM_TYPES[selected];
+  byId('current-tool').textContent = tool ? `${tool.name} · ${tool.width} Felder` : selected === 'demolish' ? 'Abriss' : 'Kein Bauwerkzeug';
+  byId('clear-tool').hidden = !selected;
+  byId('undo-demolition').hidden = !state.lastDemolition;
 }
 
 function updateHud() {
@@ -210,7 +214,7 @@ function setFocus(floor, column) {
 }
 
 function clearPreview() {
-  for (const cell of preview) cell.classList.remove('preview', 'blocked');
+  for (const cell of preview) cell.classList.remove('preview', 'blocked', 'demolish-preview');
   preview = [];
 }
 
@@ -220,13 +224,14 @@ function showPreview(cell) {
   const floor = Number(cell.dataset.floor);
   const column = Number(cell.dataset.column);
   const room = selected === 'demolish' ? roomAt(state, floor, column) : null;
-  const blocked = selected === 'demolish' || roomProblem(state, selected, floor, column);
+  if (selected === 'demolish' && !room) return;
+  const style = room ? 'demolish-preview' : roomProblem(state, selected, floor, column) ? 'blocked' : 'preview';
   const start = room?.start ?? column;
-  const width = room ? ROOM_TYPES[room.type].width : ROOM_TYPES[selected]?.width ?? 1;
+  const width = ROOM_TYPES[room?.type ?? selected].width;
   for (let offset = 0; offset < width; offset++) {
     const segment = getCell(floor, start + offset);
     if (!segment) break;
-    segment.classList.add(blocked ? 'blocked' : 'preview');
+    segment.classList.add(style);
     preview.push(segment);
   }
 }
@@ -255,6 +260,7 @@ grid.addEventListener('click', event => {
   const demolished = selected === 'demolish';
   const result = demolished ? demolishRoom(state, floor, column) : buildRoom(state, selected, floor, column);
   const success = demolished ? `Raum in Etage ${floor} abgerissen.` : `${ROOM_TYPES[selected].name} in Etage ${floor} eröffnet.`;
+  if (demolished && !result) selected = null;
   if (finishAction(result, success)) {
     drawTower();
     getCell(floor, column).focus({ preventScroll: true });
@@ -263,6 +269,20 @@ grid.addEventListener('click', event => {
 byId('floor-build').addEventListener('click', addFloor);
 byId('lift-build').addEventListener('click', () => finishAction(upgradeLift(state), 'Aufzug ausgebaut.'));
 byId('demolish').addEventListener('click', () => selectTool(selected === 'demolish' ? null : 'demolish'));
+byId('clear-tool').addEventListener('click', () => {
+  viewport.focus({ preventScroll: true });
+  selectTool(null);
+});
+byId('undo-demolition').addEventListener('click', () => {
+  if (!state.lastDemolition) return;
+  const { floor, room } = state.lastDemolition;
+  const result = undoDemolition(state);
+  if (finishAction(result, `${ROOM_TYPES[room.type].name} in Etage ${floor} wiederhergestellt.`)) {
+    focusCell = { floor, column: room.start };
+    drawTower();
+    getCell(floor, room.start).focus();
+  }
+});
 
 function startTimer() {
   clearInterval(timer);
@@ -288,7 +308,9 @@ for (const button of speedButtons) {
 const help = byId('help');
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !help.open && selected) selectTool(null);
+  if (event.key !== 'Escape' || help.open || !selected) return;
+  if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
+  selectTool(null);
 });
 byId('reset').addEventListener('click', () => {
   if (!window.confirm('Deinen lokalen Spielstand löschen und einen neuen Turm starten?')) return;
