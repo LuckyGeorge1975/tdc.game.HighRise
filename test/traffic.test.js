@@ -229,3 +229,52 @@ test('Verwarnungen überstehen das Speichern, kaputte Einträge werden verworfen
   delete game.strikes;
   assert.deepEqual(loadGame(JSON.stringify(game)).strikes, {});
 });
+
+function mixedTower() {
+  const game = newGame();
+  game.cash = 1e9;
+  game.milestone = 4;
+  while (game.floors.length < 7) buildFloor(game);
+  for (let floor = 1; floor < 7; floor++) game.floors[floor] = [];
+  buildRoom(game, 'restaurant', 1, 0);
+  buildRoom(game, 'hotel', 2, 0);
+  buildRoom(game, 'hotel', 3, 0);
+  buildRoom(game, 'office', 4, 0);
+  buildRoom(game, 'flat', 5, 0);
+  buildRoom(game, 'cafe', 6, 0);
+  return game;
+}
+
+test('Hotelgäste übernachten im Haus, reisen morgens ab und kommen nachmittags an', () => {
+  const traffic = createTraffic(mixedTower(), { seed: 4, cars: 2 });
+  const guests = traffic.persons.filter(p => p.kind === 'hotel');
+  assert.equal(guests.length, 12);
+  assert.ok(guests.every(p => p.state === 'idle' && p.floor > 0));
+  run(traffic, at(11, 30), true);
+  assert.ok(guests.every(p => p.state === 'away'));
+  run(traffic, at(18, 30) - traffic.tick, true);
+  assert.ok(guests.every(p => p.state === 'idle' || p.state === 'walking' || p.state === 'waiting' || p.state === 'riding'));
+  run(traffic, at(23, 59) - traffic.tick, true);
+  assert.ok(guests.every(p => p.state === 'idle' && p.floor > 0));
+});
+
+test('Restaurantpersonal arbeitet bis in den späten Abend, Gäste besuchen das Restaurant', () => {
+  const game = mixedTower();
+  const traffic = createTraffic(game, { seed: 4, cars: 2 });
+  const staff = traffic.persons.filter(p => p.kind === 'restaurant');
+  assert.equal(staff.length, 5);
+  assert.equal(traffic.venues.filter(v => v.kind === 'restaurant').length, 1);
+  run(traffic, at(15), true);
+  assert.ok(staff.every(p => p.state === 'idle'));
+  run(traffic, at(21, 59) - traffic.tick, true);
+  assert.ok(staff.every(p => p.state !== 'away'));
+  run(traffic, at(23, 59) - traffic.tick, true);
+  assert.ok(staff.every(p => p.state === 'away'));
+  const visits = new Set();
+  const again = createTraffic(game, { seed: 5, cars: 2 });
+  for (let i = 0; i < 2 * TICKS_PER_DAY; i++) {
+    tick(again);
+    for (const p of again.persons) if (p.kind === 'office' && p.state === 'idle' && p.floor === 1) visits.add(p.id);
+  }
+  assert.ok(visits.size > 0, 'Büropersonal geht zum Mittagessen ins Restaurant');
+});

@@ -23,6 +23,9 @@ export const DEFAULTS = {
   maxStrikes: 3,    // so viele schlechte Tage in Folge, dann ziehen die Mieter aus
 };
 const minutes = m => m * TICKS_PER_MINUTE;
+// Ziele für Mittagspause und Abendausflug: Restaurants werden am liebsten besucht.
+const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1 };
+const LODGING = ['flat', 'hotel'];
 
 function random(t) {
   t.rng = (t.rng + 0x6D2B79F5) >>> 0; // mulberry32
@@ -68,7 +71,7 @@ export function syncPopulation(t, game, place = false) {
   game.floors.forEach((floor, level) => {
     for (const room of floor) {
       rooms.set(`${level}:${room.start}`, { ...room, floor: level });
-      if (room.type === 'shop' || room.type === 'cafe') t.venues.push({ floor: level, x: roomCenter(room) });
+      if (VENUE_WEIGHTS[room.type]) t.venues.push({ floor: level, x: roomCenter(room), kind: room.type });
     }
   });
   for (const key of Object.keys(t.strikes)) if (!rooms.has(key)) delete t.strikes[key];
@@ -96,7 +99,7 @@ export function syncPopulation(t, game, place = false) {
 
 function createPerson(t, room, slot, place) {
   const homeX = roomCenter(room);
-  const resident = room.type === 'flat';
+  const resident = LODGING.includes(room.type);
   const p = {
     id: t.nextId++, kind: room.type, slot, roomFloor: room.floor, roomStart: room.start, homeX,
     state: resident ? 'idle' : 'away', floor: resident ? room.floor : 0, x: resident ? homeX : ENTRANCE_X,
@@ -115,7 +118,11 @@ function createPerson(t, room, slot, place) {
 function buildPlan(t, p) {
   const home = { floor: p.roomFloor, x: p.homeX };
   const out = { floor: 0, x: ENTRANCE_X, out: true };
-  const venue = () => t.venues[Math.floor(random(t) * t.venues.length)];
+  const venue = () => {
+    const pool = t.venues.flatMap(v => Array(VENUE_WEIGHTS[v.kind]).fill(v));
+    const { floor, x } = pool[Math.floor(random(t) * pool.length)];
+    return { floor, x };
+  };
   const legs = [];
   const add = (from, to, dest) => legs.push({ at: minutes(between(t, from, to)), ...dest });
   const trip = (atFrom, atTo, durFrom, durTo) => {
@@ -132,6 +139,13 @@ function buildPlan(t, p) {
     add(420, 540, out);                               // 7:00–9:00
     add(1020, 1190, home);                            // 17:00–19:50
     if (random(t) < 0.35) trip(1230, 1290, 30, 90);   // Abendausflug
+  } else if (p.kind === 'hotel') {
+    add(420, 630, out);                               // Abreise 7:00–10:30
+    add(840, 1080, home);                             // Anreise 14:00–18:00
+    if (random(t) < 0.5) trip(1170, 1260, 45, 90);    // Abendessen
+  } else if (p.kind === 'restaurant') {
+    add(630, 690, home);                              // Personal ab 10:30
+    add(1320, 1380, out);                             // Feierabend 22:00–23:00
   } else {
     add(510, 570, home);                              // Personal Laden/Café
     add(1080, 1140, out);

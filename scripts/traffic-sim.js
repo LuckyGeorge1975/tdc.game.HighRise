@@ -1,6 +1,6 @@
 // Balancing-Hilfe: simuliert einen Turm kopflos und gibt Verkehrskennzahlen je Tag aus.
 //   node scripts/traffic-sim.js --floors 8 --cars 1 --capacity 8 --days 3 --seed 1 [--rooms office,office,flat]
-import { newGame, buildFloor, buildRoom } from '../game/simulation.js';
+import { newGame, buildFloor, buildRoom, GOALS } from '../game/simulation.js';
 import { TICKS_PER_DAY, createTraffic, runTicks, summary, checkInvariants } from '../game/traffic.js';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, all) =>
@@ -15,6 +15,7 @@ const mix = (args.rooms ?? 'office,office,flat').split(',');
 
 const game = newGame();
 game.cash = 1e9;
+game.milestone = GOALS.length; // alle Raumtypen frei
 while (game.floors.length < floors) buildFloor(game);
 for (let floor = 1; floor < floors; floor++) {
   game.floors[floor] = [];
