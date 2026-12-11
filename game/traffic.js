@@ -25,7 +25,6 @@ export const DEFAULTS = {
 const minutes = m => m * TICKS_PER_MINUTE;
 // Ziele für Mittagspause und Abendausflug: Restaurants werden am liebsten besucht.
 const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1 };
-const LODGING = ['flat', 'hotel'];
 
 function random(t) {
   t.rng = (t.rng + 0x6D2B79F5) >>> 0; // mulberry32
@@ -99,18 +98,25 @@ export function syncPopulation(t, game, place = false) {
 
 function createPerson(t, room, slot, place) {
   const homeX = roomCenter(room);
-  const resident = LODGING.includes(room.type);
+  const newHotelGuest = room.type === 'hotel' && !place;
+  const resident = room.type === 'flat' || (room.type === 'hotel' && place);
   const p = {
     id: t.nextId++, kind: room.type, slot, roomFloor: room.floor, roomStart: room.start, homeX,
     state: resident ? 'idle' : 'away', floor: resident ? room.floor : 0, x: resident ? homeX : ENTRANCE_X,
     plan: [], planIdx: 0, leg: null, stage: '', timer: 0, stress: 0, peak: 0, lastPeak: 0, waitFrom: 0,
   };
   p.plan = buildPlan(t, p);
-  const last = place ? p.plan.filter(leg => leg.at <= dayTick(t)).at(-1) : null;
+  const now = dayTick(t);
+  const last = place ? p.plan.filter(leg => leg.at <= now).at(-1) : null;
   if (last?.out) Object.assign(p, { state: 'away', floor: 0, x: ENTRANCE_X });
   else if (last) Object.assign(p, { state: 'idle', floor: last.floor, x: last.x });
-  p.planIdx = p.plan.findIndex(leg => leg.at > dayTick(t));
+  p.planIdx = p.plan.findIndex(leg => leg.at > now);
   if (p.planIdx < 0) p.planIdx = p.plan.length;
+  if (newHotelGuest) {
+    // Bei spätem Bau holt der Gast die Anreise über die Lobby nach.
+    const arrival = p.plan.find(leg => leg.floor === room.floor && leg.x === homeX);
+    if (arrival && arrival.at <= now) startTrip(t, p, arrival);
+  }
   return p;
 }
 

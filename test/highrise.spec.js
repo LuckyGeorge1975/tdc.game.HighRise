@@ -93,3 +93,21 @@ test('Schmales Fenster und Bau mit der Tastatur', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('status')).toHaveText('Bauwerkzeug abgewählt.');
 });
+
+test('Restaurantname und Sperrhinweis überlappen sich bei 375 Pixeln nicht', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('./');
+  const card = page.getByRole('button', { name: /^Restaurant / });
+  await expect(card).toBeDisabled();
+  await expect(card.locator('b')).toHaveText('Gesperrt');
+  expect(await card.evaluate(node => {
+    const textBounds = selector => {
+      const range = document.createRange();
+      range.selectNodeContents(node.querySelector(selector));
+      return range.getBoundingClientRect();
+    };
+    const name = textBounds('strong');
+    const price = textBounds('b');
+    return name.right <= price.left || name.bottom <= price.top;
+  })).toBe(true);
+});

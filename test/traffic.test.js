@@ -258,6 +258,26 @@ test('Hotelgäste übernachten im Haus, reisen morgens ab und kommen nachmittags
   assert.ok(guests.every(p => p.state === 'idle' && p.floor > 0));
 });
 
+test('Gäste eines tagsüber gebauten Hotels fahren für den Check-in vom Erdgeschoss nach oben', () => {
+  for (const [builtAt, checkBy] of [[at(12), at(18, 30)], [at(19), at(19, 20)]]) {
+    const game = newGame();
+    game.milestone = 3;
+    game.floors = [[], [], []];
+    const traffic = createTraffic(game, { seed: 1, minute: builtAt / TICKS_PER_MINUTE });
+    assert.equal(buildRoom(game, 'hotel', 2, 0), '');
+    syncPopulation(traffic, game);
+    assert.equal(traffic.persons.length, 6);
+    assert.ok(traffic.persons.every(p => p.floor === 0));
+    if (builtAt === at(12)) {
+      run(traffic, at(14) - 1 - traffic.tick, true);
+      assert.ok(traffic.persons.every(p => p.state === 'away'));
+    }
+    run(traffic, checkBy - traffic.tick, true);
+    assert.equal(traffic.day.boardings, 6);
+    assert.ok(traffic.persons.every(p => p.state === 'idle' && p.floor === 2));
+  }
+});
+
 test('Restaurantpersonal arbeitet bis in den späten Abend, Gäste besuchen das Restaurant', () => {
   const game = mixedTower();
   const traffic = createTraffic(game, { seed: 4, cars: 2 });
