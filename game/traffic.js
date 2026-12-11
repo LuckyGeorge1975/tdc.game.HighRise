@@ -11,6 +11,8 @@ import { COLUMNS, SHAFT, ROOM_TYPES, population, roomAt } from './simulation.js'
 export const TICKS_PER_MINUTE = 6;
 export const TICKS_PER_HOUR = 60 * TICKS_PER_MINUTE;
 export const TICKS_PER_DAY = 24 * TICKS_PER_HOUR;
+export const MAX_CATCH_UP_TICKS = 3 * TICKS_PER_HOUR;
+const REAL_MS_PER_GAME_HOUR = 4200;
 export const ENTRANCE_X = 0;
 export const DEFAULTS = {
   carCapacity: 8,   // Personen pro Kabine
@@ -25,6 +27,10 @@ export const DEFAULTS = {
 const minutes = m => m * TICKS_PER_MINUTE;
 // Ziele für Mittagspause und Abendausflug: Restaurants werden am liebsten besucht.
 const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1 };
+
+export function elapsedTrafficTicks(elapsedMs, speed, maxTicks = Infinity) {
+  return Math.min(maxTicks, Math.max(0, elapsedMs) * speed * TICKS_PER_HOUR / REAL_MS_PER_GAME_HOUR);
+}
 
 function random(t) {
   t.rng = (t.rng + 0x6D2B79F5) >>> 0; // mulberry32

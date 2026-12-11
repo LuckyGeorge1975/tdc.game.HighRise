@@ -138,3 +138,46 @@ test('Der Verkehr setzt eine laufende Aufzugfahrt nach dem Neuladen fort', async
   await page.reload();
   expect(await savedTick()).toBeGreaterThan(traffic.tick);
 });
+
+test('Der Tab holt die Zeit einmalig nach und respektiert die Spielpause', async ({ page }) => {
+  const game = { ...newGame(), hour: 21, speed: 3 };
+  await page.addInitScript(saved => {
+    if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+  }, JSON.stringify(game));
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 60000));
+  await page.goto('./');
+
+  const savedGame = () => page.evaluate(() => JSON.parse(localStorage.getItem('highrise.save.v1')));
+  const switchTab = hidden => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event(hidden ? 'pagehide' : 'pageshow'));
+  }, hidden);
+  const initial = await savedGame();
+
+  await switchTab(true);
+  await page.clock.runFor(1400);
+  expect((await savedGame()).traffic.tick).toBe(initial.traffic.tick);
+  await switchTab(false);
+  const afterShortBreak = await savedGame();
+  expect(afterShortBreak.traffic.tick - initial.traffic.tick).toBe(TICKS_PER_HOUR);
+  await expect(page.locator('#clock')).toHaveText('22:00');
+
+  await switchTab(true);
+  await page.clock.fastForward(60000);
+  await switchTab(false);
+  const afterLongBreak = await savedGame();
+  expect(afterLongBreak.traffic.tick - afterShortBreak.traffic.tick).toBe(3 * TICKS_PER_HOUR);
+  expect(afterLongBreak.cash).toBeGreaterThan(afterShortBreak.cash);
+  await expect(page.locator('#day')).toHaveText('Tag 2');
+  await expect(page.locator('#clock')).toHaveText('01:00');
+
+  await page.getByRole('button', { name: 'Pause', exact: true }).evaluate(button => button.click());
+  await switchTab(true);
+  await page.clock.fastForward(60000);
+  await switchTab(false);
+  expect((await savedGame()).traffic.tick).toBe(afterLongBreak.traffic.tick);
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
