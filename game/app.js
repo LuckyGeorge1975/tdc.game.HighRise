@@ -2,7 +2,7 @@ import { drawIcons } from './icons.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
-  upgradeLift, advanceHour, venueDemand, unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
+  upgradeLift, advanceHour, hourlyNet, venueDemand, unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, MAX_CATCH_UP_TICKS, elapsedTrafficTicks, createTraffic, restoreTraffic,
@@ -19,6 +19,9 @@ const floorLabel = floor => floor === 0 ? 'Erdgeschoss' : `Etage ${floor}`;
 const saveKey = 'highrise.save.v1';
 const grid = byId('tower-grid');
 const viewport = byId('viewport');
+const buildSheet = byId('build-sheet');
+const construction = byId('construction');
+const compactView = matchMedia('(max-width: 720px)');
 const floorTraffic = byId('floor-traffic');
 const trafficFloor = byId('traffic-floor');
 const roomButtons = new Map();
@@ -63,12 +66,38 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
     <span class="tool-icon ${type}" data-icon="${info.icon}"></span>
     <span class="tool-copy"><strong>${info.name}</strong><small></small></span>
     <b></b>
-    <span class="room-stats">${numbers.format(info.people)} Pers. · ${money(info.income)}/h</span>`;
-  button.addEventListener('click', () => selectTool(type));
+    <span class="room-stats">${numbers.format(info.people)} Pers. · ${money(info.income)}/h</span>
+    ${info.visitors ? '<span class="room-forecast"></span>' : ''}`;
+  button.addEventListener('click', () => {
+    selectTool(type);
+    closeBuildSheet();
+  });
   byId('build-list').append(button);
   roomButtons.set(type, button);
 }
 drawIcons();
+
+function positionBuildMenu() {
+  if (compactView.matches) buildSheet.append(construction);
+  else {
+    if (buildSheet.open) buildSheet.close();
+    byId('layout').prepend(construction);
+  }
+}
+
+function closeBuildSheet() {
+  if (!buildSheet.open) return;
+  buildSheet.close();
+  viewport.focus({ preventScroll: true });
+}
+
+positionBuildMenu();
+compactView.addEventListener('change', positionBuildMenu);
+byId('build-open').addEventListener('click', () => {
+  byId('build-feedback').hidden = true;
+  buildSheet.showModal();
+  (roomButtons.get(selected) ?? byId('floor-build')).focus();
+});
 
 function save() {
   let label = 'Lokal gespeichert';
@@ -89,14 +118,33 @@ function announce(message, error = false) {
   const status = byId('message');
   status.textContent = message;
   status.classList.toggle('error', error);
+  if (buildSheet.open && error) {
+    const feedback = byId('build-feedback');
+    feedback.textContent = message;
+    feedback.hidden = false;
+  }
 }
 
 function selectTool(type) {
   selected = type;
   clearPreview();
-  updateTools();
-  if (type === 'demolish') announce('Wähle einen bestehenden Raum für den Abriss.');
-  else announce(type ? 'Wähle ein freies Feld als Startpunkt.' : 'Bauwerkzeug abgewählt.');
+  const starts = updateTools();
+  if (type === 'demolish') announce('Wähle einen Raum für den Abriss. Du erhältst die halben Baukosten zurück.');
+  else if (!type) announce('Bauwerkzeug abgewählt.');
+  else if (state.cash < ROOM_TYPES[type].cost) announce('Das Baubudget reicht nicht aus.', true);
+  else if (!starts) announce('Kein freier Platz für diesen Raum. Baue eine Etage oder wähle einen schmaleren Raum.', true);
+  else announce('Wähle ein markiertes Startfeld.');
+}
+
+function markBuildStarts() {
+  let count = 0;
+  for (const cell of grid.querySelectorAll('.cell')) {
+    const fits = Boolean(ROOM_TYPES[selected]) &&
+      !roomProblem(state, selected, Number(cell.dataset.floor), Number(cell.dataset.column));
+    cell.classList.toggle('build-start', fits);
+    if (fits) count++;
+  }
+  return count;
 }
 
 function updateTools() {
@@ -107,6 +155,13 @@ function updateTools() {
     button.setAttribute('aria-pressed', String(selected === type));
     button.querySelector('small').textContent = locked ? `Ziel ${info.available - 1} nötig` : `${info.tag} · ${info.width} Felder`;
     button.querySelector('b').textContent = locked ? 'Gesperrt' : money(info.cost);
+    button.classList.toggle('over-budget', !locked && state.cash < info.cost);
+    if (info.visitors) {
+      const demand = venueDemand(state, type);
+      button.querySelector('.room-forecast').textContent = demand
+        ? `Prognose ${money(Math.round(info.income * demand * 10) / 10)}/h`
+        : 'Ohne Kundschaft · 0 €/h';
+    }
   }
   byId('floor-build').disabled = state.floors.length >= MAX_FLOORS;
   byId('floor-price').textContent = state.floors.length >= MAX_FLOORS ? 'Maximum' : money(FLOOR_COST);
@@ -119,6 +174,9 @@ function updateTools() {
   byId('current-tool').textContent = tool ? `${tool.name} · ${tool.width} Felder` : selected === 'demolish' ? 'Abriss' : 'Kein Bauwerkzeug';
   byId('clear-tool').hidden = !selected;
   byId('undo-demolition').hidden = !state.lastDemolition;
+  const refund = state.lastDemolition?.refund ?? 0;
+  byId('undo-demolition').title = refund ? `${money(refund)} Gutschrift zurückzahlen` : 'Abgerissenen Raum wiederherstellen';
+  return markBuildStarts();
 }
 
 function updateHud() {
@@ -126,6 +184,9 @@ function updateHud() {
   byId('day').textContent = `Tag ${Math.floor(state.hour / 24) + 1}`;
   byId('clock').textContent = hourLabel(state.hour);
   byId('cash').textContent = money(state.cash);
+  const net = hourlyNet(state, liveStats(traffic).reliability);
+  byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto`;
+  byId('hourly-net').classList.toggle('warning', net < 0);
   byId('population').textContent = `${numbers.format(people)} Pers.`;
   byId('satisfaction').textContent = `${state.satisfaction} %`;
   byId('floor-count').textContent = state.floors.length;
@@ -144,6 +205,14 @@ function updateHud() {
     '<p>Du kannst den Turm weiter ausbauen.</p>';
   byId('goal-reward').textContent = goal ? `+ ${money(goal.reward)} Bauprämie` : '';
   byId('goal-reward').hidden = !goal;
+  const missingFloors = goal ? Math.max(0, goal.floors - state.floors.length) : 0;
+  const missingPeople = goal ? Math.max(0, goal.population - people) : 0;
+  const missing = [];
+  if (missingFloors) missing.push(`${missingFloors} ${missingFloors === 1 ? 'Stockwerk' : 'Stockwerke'}`);
+  if (missingPeople) missing.push(`Platz für ${missingPeople} weitere Personen`);
+  if (goal && state.satisfaction < goal.satisfaction) missing.push(`${goal.satisfaction} % Zufriedenheit`);
+  byId('goal-next').textContent = missing.length ? `Noch nötig: ${missing.join(' · ')}` : goal ?
+    (state.speed ? 'Die Prämie kommt zur nächsten Spielstunde.' : 'Setze das Spiel fort, um die Prämie zu erhalten.') : '';
 
   byId('history').replaceChildren(...state.history.map(event => {
     const entry = document.createElement('li');
@@ -202,6 +271,7 @@ function drawTower() {
   clearPreview();
   liftCars = [];
   grid.replaceChildren(...rows, peopleLayer);
+  markBuildStarts();
   ensureCars();
   landings = rows.toReversed().map(row => grid.clientHeight - row.offsetTop - row.clientHeight);
   renderTraffic(carry);
@@ -216,7 +286,7 @@ function drawTower() {
     const roof = document.createElement('button');
     roof.type = 'button';
     roof.className = 'roof-build';
-    roof.textContent = '+ Stockwerk';
+    roof.textContent = `+ Stockwerk · ${money(FLOOR_COST)}`;
     roof.addEventListener('click', addFloor);
     byId('rooftop').append(roof);
   }
@@ -238,6 +308,7 @@ function finishAction(result, success) {
 
 function addFloor() {
   if (!finishAction(buildFloor(state), 'Neues Stockwerk errichtet.')) return;
+  closeBuildSheet();
   focusCell = { floor: state.floors.length - 1, column: 0 };
   drawTower();
   getCell(focusCell.floor, 0).focus({ preventScroll: true });
@@ -304,7 +375,11 @@ grid.addEventListener('click', event => {
   const { floor, column } = focusCell;
   const demolished = selected === 'demolish';
   const result = demolished ? demolishRoom(state, floor, column) : buildRoom(state, selected, floor, column);
-  const success = demolished ? `Raum in Etage ${floor} abgerissen.` : `${ROOM_TYPES[selected].name} in Etage ${floor} eröffnet.`;
+  let success = '';
+  if (!result) {
+    success = demolished ? `Etage ${floor}: Abrissgutschrift +${money(state.lastDemolition.refund)}.` :
+      `${ROOM_TYPES[selected].name} in Etage ${floor} eröffnet.`;
+  }
   if (demolished && !result) selected = null;
   if (finishAction(result, success)) {
     drawTower();
@@ -312,8 +387,13 @@ grid.addEventListener('click', event => {
   }
 });
 byId('floor-build').addEventListener('click', addFloor);
-byId('lift-build').addEventListener('click', () => finishAction(upgradeLift(state), 'Aufzug ausgebaut.'));
-byId('demolish').addEventListener('click', () => selectTool(selected === 'demolish' ? null : 'demolish'));
+byId('lift-build').addEventListener('click', () => {
+  if (finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) closeBuildSheet();
+});
+byId('demolish').addEventListener('click', () => {
+  selectTool(selected === 'demolish' ? null : 'demolish');
+  closeBuildSheet();
+});
 byId('clear-tool').addEventListener('click', () => {
   viewport.focus({ preventScroll: true });
   selectTool(null);
@@ -517,7 +597,7 @@ for (const button of speedButtons) {
 const help = byId('help');
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || help.open || !selected) return;
+  if (event.key !== 'Escape' || help.open || buildSheet.open || !selected) return;
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
 });

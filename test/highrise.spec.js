@@ -53,6 +53,11 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     await page.getByRole('button', { name: 'Pause', exact: true }).tap();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     expect(await page.locator('.operations').evaluate(panel => panel.scrollWidth)).toBeLessThanOrEqual(296);
+    await expect(page.locator('.cell.build-start').first()).toBeInViewport({ ratio: 0.5 });
+    await expect(page.locator('#goal-title')).toBeInViewport();
+    await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
+    const sheet = page.getByRole('dialog', { name: 'Bauen' });
+    await expect(sheet).toBeVisible();
     for (const price of await page.locator('.construction .tool b').all()) {
       const bounds = await price.boundingBox();
       const card = await price.locator('..').boundingBox();
@@ -68,6 +73,7 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     }
 
     await page.locator('#build-list button').first().tap();
+    await expect(sheet).toBeHidden();
     await expect(page.locator('#current-tool')).toContainText('Büro');
     await page.getByRole('button', { name: /Etage 2, Feld 5/ }).tap();
     const feedback = page.getByRole('status');
@@ -98,6 +104,7 @@ test('Schmales Fenster und Bau mit der Tastatur', async ({ page }) => {
 test('Restaurantname und Sperrhinweis überlappen sich bei 375 Pixeln nicht', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');
+  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
   const card = page.getByRole('button', { name: /^Restaurant / });
   await expect(card).toBeDisabled();
   await expect(card.locator('b')).toHaveText('Gesperrt');
@@ -111,6 +118,28 @@ test('Restaurantname und Sperrhinweis überlappen sich bei 375 Pixeln nicht', as
     const price = textBounds('b');
     return name.right <= price.left || name.bottom <= price.top;
   })).toBe(true);
+});
+
+test('Der mobile Einstieg führt vom Dachbau bis zur ersten Stadtprämie', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.clock.install();
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.locator('#viewport')).toBeInViewport({ ratio: 0.7 });
+  await expect(page.locator('#goal-next')).toContainText('2 Stockwerke');
+  await expect(page.locator('#hourly-net')).toContainText('/h netto');
+  for (const floor of [3, 4]) {
+    await page.getByRole('button', { name: '+ Stockwerk · 6.000 €', exact: true }).click();
+    const start = page.getByRole('button', { name: `Etage ${floor}, Feld 1, freies Feld`, exact: true });
+    await expect(start).toHaveClass(/build-start/);
+    await start.click();
+  }
+  await expect(page.locator('#goal-next')).toHaveText('Setze das Spiel fort, um die Prämie zu erhalten.');
+  await page.getByRole('button', { name: 'Normales Tempo', exact: true }).click();
+  await page.clock.runFor(4600);
+  await expect(page.locator('#goal-title')).toHaveText('Ein neues Stadtviertel');
+  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Café / })).toBeEnabled();
 });
 
 test('Der Verkehr setzt eine laufende Aufzugfahrt nach dem Neuladen fort', async ({ page }) => {
