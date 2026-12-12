@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, starRating, starBonus,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -624,4 +624,29 @@ test('Sterne-Wertung: Schwellen, Ertragsbonus, Ereignis und Speicherstand', () =
   assert.ok(state.history.some(e => e.message.includes('Stern')));
   assert.equal(loadGame(JSON.stringify({ ...state, stars: 99 })).stars, 0);
   assert.equal(loadGame(JSON.stringify(state)).stars, state.stars);
+});
+
+test('VIP-Besuch: braucht Sterne und Luxuszimmer, zahlt nur bei Zufriedenheit', () => {
+  const state = newGame();
+  state.cash = 1e7;
+  state.satisfaction = 90;
+  while (state.floors.length < 14) buildFloor(state);
+  const days = Array.from({ length: 300 }, (_, day) => day);
+  assert.equal(days.filter(day => vipVisit(state, day)).length, 0);    // kein Hotel, keine Sterne
+  for (let f = 1; f < 14; f++) for (const start of [0, 3, 6, 8]) {
+    if (roomAt(state, f, start)) continue;
+    buildRoom(state, f % 2 ? 'office' : 'flat', f, start);
+  }
+  state.milestone = 4;
+  state.floors[1] = [];
+  assert.equal(buildRoom(state, 'hotel', 1, 6), '');
+  state.satisfaction = 90;
+  const visits = days.map(day => vipVisit(state, day)).filter(Boolean);
+  assert.ok(visits.length > 5 && visits.every(v => v.success && v.bonus > 0 && v.bonus <= VIP_MAX_BONUS), visits.length);
+  state.satisfaction = VIP_MIN_SATISFACTION - 1;
+  const bad = days.map(day => vipVisit(state, day)).filter(Boolean);
+  assert.ok(bad.length > 0 && bad.every(v => !v.success && v.bonus === 0));
+  state.dayEvents = false;
+  assert.equal(days.filter(day => vipVisit(state, day)).length, 0);
+  assert.equal(vipVisit({ ...state, dayEvents: true }, 2), null);
 });

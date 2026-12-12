@@ -85,3 +85,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 - `starRating(state)` (0–5) aus `STAR_LEVELS` (Etagen, Belegung, Zufriedenheit); jeder Stern gibt +4 % auf positive Stundenerträge (`starBonus`, angewandt in `advanceHour`).
 - `state.stars` merkt den höchsten erreichten Wert (nur für das Ereignis „Dein Turm hat jetzt N Sterne“); optionales Feld, wird in `loadGame` normalisiert.
 - HUD: Kennzahl „Sterne“ (`#stars`) in `index.html`/`app.js`. Codex darf das Styling anpassen.
+
+## VIP-Besuch
+
+- `vipVisit(state, day)` (zustandslos wie `burglary`): ~8 % der Tage ab Tag 5, nur mit ≥ 2 Sternen und Hotel/Penthouse. Zufriedenheit ≥ 75 % → Bonus (500 €/Hotel, 1200 €/Penthouse, max 12000 €, mit Debug-Faktor), sonst schlechte Presse (−3 Zufriedenheit). Meldung im Ereignisverlauf (kein UI-Element). Abschaltbar über `state.dayEvents`.
