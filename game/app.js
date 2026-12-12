@@ -203,7 +203,8 @@ function updateHud() {
   byId('weekday').textContent = WEEKDAYS[weekdayOf(Math.floor(state.hour / 24))];
   byId('clock').textContent = hourLabel(state.hour);
   byId('cash').textContent = money(state.cash);
-  const net = hourlyNet(state, liveStats(traffic).reliability);
+  const live = liveStats(traffic);
+  const net = hourlyNet(state, live.reliability, live.venueFill);
   byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto`;
   byId('hourly-net').classList.toggle('warning', net < 0);
   byId('population').textContent = `${numbers.format(people)} Pers.`;

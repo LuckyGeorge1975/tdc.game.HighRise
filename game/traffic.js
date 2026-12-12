@@ -6,7 +6,7 @@
 // Traffic-State liegt, damit gleiche Seeds gleiche Tage ergeben.
 //
 // Zeit: 1 Tick = 10 Spielsekunden, 1 Tag = 8640 Ticks.
-import { COLUMNS, SHAFT, ROOM_TYPES, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
+import { COLUMNS, SHAFT, ROOM_TYPES, roomCenter, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
 
 export const TICKS_PER_MINUTE = 6;
 export const TICKS_PER_HOUR = 60 * TICKS_PER_MINUTE;
@@ -52,7 +52,7 @@ export function createTraffic(game, options = {}) {
     version: 1, tick: minutes(minute), rng: seed >>> 0, nextId: 1,
     config: { ...DEFAULTS, ...config },
     persons: [], venues: [], waiting: {},
-    cars: [], strikes, events: [],
+    cars: [], strikes, events: [], visitAvg: {},
     day: freshDay(), lastDay: null,
   };
   setCars(t, t.config.cars, t.config.express);
@@ -71,7 +71,6 @@ export function setCars(t, count, express = 0) {
   t.config.express = t.cars.length - locals();
 }
 
-const roomCenter = room => room.start + (ROOM_TYPES[room.type].width - 1) / 2;
 
 const isIntegerBetween = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const isNonnegative = value => Number.isFinite(value) && value >= 0;
@@ -88,7 +87,7 @@ export function restoreTraffic(game, saved) {
       !Array.isArray(saved.cars) || saved.cars.length !== game.lift + (game.express ?? 0) ||
       saved.cars.filter(car => car?.express).length !== (game.express ?? 0) ||
       !saved.waiting || typeof saved.waiting !== 'object' || Array.isArray(saved.waiting) ||
-      !isDay(saved.day) || (saved.lastDay !== null && !isDay(saved.lastDay))) return null;
+      !isVisits(saved.visitAvg) || !isDay(saved.day) || (saved.lastDay !== null && !isDay(saved.lastDay))) return null;
 
   const top = game.floors.length - 1;
   const validFloor = floor => isIntegerBetween(floor, 0, top);
@@ -162,6 +161,8 @@ export function syncPopulation(t, game, place = false) {
     }
   });
   for (const key of Object.keys(t.strikes)) if (!rooms.has(key)) delete t.strikes[key];
+  const known = new Set(t.venues.map(v => venueKey(v.floor, v.x)));
+  for (const key of Object.keys(t.visitAvg ?? {})) if (!known.has(key)) delete t.visitAvg[key];
   const keep = [];
   const counts = new Map();
   for (const p of t.persons) {
@@ -502,6 +503,13 @@ function endOfDay(t) {
       t.events.push({ type: 'warning', floor: room.floor, start: room.start, kind: room.kind });
     }
   }
+  // Besuche gleiten über etwa eine Woche (Werktage und Wochenende mitteln sich).
+  t.visitAvg ??= {};
+  for (const v of t.venues) {
+    const key = venueKey(v.floor, v.x);
+    const visits = t.day.visits?.[key] ?? 0;
+    t.visitAvg[key] = t.visitAvg[key] === undefined ? visits : t.visitAvg[key] * (1 - 1 / 7) + visits / 7;
+  }
   for (const p of t.persons) {
     p.lastPeak = p.peak;
     p.peak = 0;
@@ -595,7 +603,13 @@ export function liveStats(t) {
     t.persons.reduce((n, p) => n + Math.max(p.peak, p.lastPeak * 0.6), 0) / t.persons.length : 0;
   const tried = t.day.tried + (t.lastDay?.tried ?? 0);
   const giveUps = t.day.giveUps + (t.lastDay?.giveUps ?? 0);
-  return { waiting, meanPeak, reliability: tried ? 1 - giveUps / tried : 1 };
+  // Auslastung je Lokal: gemittelte Tagesbesuche im Verhältnis zu den Besucherplätzen. Erst nach dem ersten Tag bekannt.
+  const venueFill = {};
+  for (const v of t.venues) {
+    const key = venueKey(v.floor, v.x);
+    if (t.visitAvg?.[key] !== undefined) venueFill[key] = Math.min(1, t.visitAvg[key] / ROOM_TYPES[v.kind].visitors);
+  }
+  return { waiting, meanPeak, reliability: tried ? 1 - giveUps / tried : 1, venueFill };
 }
 
 // Prüft die Grundregel: Jede Person ist an genau einem Ort (Wartezone, Kabine oder keins von beiden).

@@ -35,6 +35,10 @@ export function venueDemand(state, plannedType) {
   return capacity ? Math.min(1, supply / capacity) : 1;
 }
 
+// Mittelpunkt (Spalte) eines Raums; Lokale werden im Verkehr danach benannt (`Etage:Mitte`).
+export const roomCenter = room => room.start + (ROOM_TYPES[room.type].width - 1) / 2;
+export const venueKey = (floor, room) => `${floor}:${roomCenter(room)}`;
+
 // Räume, die den Turm angenehmer machen (heben die Zufriedenheit).
 export const AMENITIES = ['cafe', 'restaurant'];
 // Tag 1 ist ein Montag. Büros arbeiten nur werktags, Wohnungen sind am Wochenende lebhafter.
@@ -176,10 +180,17 @@ export function liftCapacity(state) {
   return [0, 22, 65, 165][state.lift];
 }
 
-export function hourlyNet(state, reliability = 1) {
+// venueFill (optional): gemessene Auslastung je Lokal (0 bis 1, Schlüssel `venueKey`) aus dem Verkehr.
+// Lokale ohne Messwert (noch keine Besuchsdaten) rechnen mit der Erwartung `venueDemand`.
+export function hourlyNet(state, reliability = 1, venueFill) {
   const demand = venueDemand(state);
-  const rent = state.floors.flat().reduce((total, room) =>
-    total + ROOM_TYPES[room.type].income * (ROOM_TYPES[room.type].visitors ? demand : 1), 0);
+  let rent = 0;
+  state.floors.forEach((floor, level) => {
+    for (const room of floor) {
+      const info = ROOM_TYPES[room.type];
+      rent += info.income * (info.visitors ? venueFill?.[venueKey(level, room)] ?? demand : 1);
+    }
+  });
   return Math.round(rent * reliability * (0.55 + state.satisfaction / 200)) -
     (state.floors.length * 3 + state.lift * 4 + state.express * 6);
 }
@@ -202,7 +213,7 @@ export function advanceHour(state, live) {
   }
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
-  state.cash += hourlyNet(state, live?.reliability);
+  state.cash += hourlyNet(state, live?.reliability, live?.venueFill);
   if (clock === 0) appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
 
   const goal = GOALS[state.milestone];
