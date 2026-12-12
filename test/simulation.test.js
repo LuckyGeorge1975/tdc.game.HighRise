@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -151,7 +151,7 @@ test('Restaurant und Hotel werden erst durch spätere Stadtziele frei und nennen
   while (state.floors.length < 4) buildFloor(state);
   assert.match(buildRoom(state, 'restaurant', 3, 0), new RegExp(GOALS[1].title));
   assert.match(buildRoom(state, 'hotel', 3, 0), new RegExp(GOALS[2].title));
-  assert.deepEqual(unlockedBy(1), ['Café']);
+  assert.deepEqual(unlockedBy(1), ['Café', 'Eigentumswohnung']);
   assert.deepEqual(unlockedBy(2), ['Restaurant']);
   assert.deepEqual(unlockedBy(3), ['Hotel', 'Hausmeister']);
   state.milestone = 2;
@@ -429,4 +429,67 @@ test('Hotels brauchen Hausmeister: Ein Raum betreut vier Hotels, ohne Betreuung 
   const hotelRent = 6 * ROOM_TYPES.hotel.income * (0.55 + state.satisfaction / 200);
   assert.ok(one > bare - 12 && full > one - 12);
   assert.ok(Math.abs((full + 12) - (bare + hotelRent * (1 - HOTEL_MIN_SERVICE))) < 8, `${full} ${bare} ${hotelRent}`);
+});
+
+function condoTower(count = 2) {
+  const state = newGame();
+  state.cash = 1e6;
+  state.milestone = 2;
+  state.dayEvents = false;
+  state.floors = [[], []];
+  for (let index = 0; index < count; index++) assert.equal(buildRoom(state, 'condo', 1, index * 4 > 3 ? 6 + (index - 1) * 3 : 0), '');
+  return state;
+}
+
+test('Eigentumswohnungen werden nach der Wartezeit einmalig verkauft, nur bei gutem Ruf', () => {
+  const state = condoTower(1);
+  const room = state.floors[1][0];
+  assert.equal(room.since, state.hour);
+  state.satisfaction = CONDO_MIN_SATISFACTION - 1;
+  for (let hour = 0; hour < CONDO_SALE_HOURS + 5; hour++) advanceHour(state, { waiting: 0, meanPeak: 100, reliability: 1 });   // schlechter Ruf
+  assert.equal(room.soldAt, undefined);
+  state.satisfaction = 90;
+  const before = state.cash;
+  advanceHour(state, { waiting: 0, meanPeak: 0, reliability: 0.5 });
+  assert.equal(room.soldAt, undefined);
+  advanceHour(state, { waiting: 0, meanPeak: 0, reliability: 1 });
+  assert.equal(room.soldAt, state.hour);
+  assert.equal(state.condoSales, 1);
+  assert.ok(state.cash >= before + ROOM_TYPES.condo.sale - 2000);
+  const afterSale = state.cash;
+  advanceHour(state, { waiting: 0, meanPeak: 0, reliability: 1 });
+  assert.ok(state.cash - afterSale < 100);                    // verkauft nur einmal, danach kleine Nebenkosten
+  assert.match(state.history.map(entry => entry.message).join(), /verkauft/);
+});
+
+test('Der Verkaufspreis sinkt mit jedem Verkauf, verkaufte Wohnungen geben beim Abriss nichts zurück', () => {
+  const state = newGame();
+  assert.equal(condoPrice(state), ROOM_TYPES.condo.sale);
+  state.condoSales = 4;
+  assert.ok(condoPrice(state) < ROOM_TYPES.condo.sale);
+  state.condoSales = 1000;
+  assert.equal(condoPrice(state), CONDO_MIN_PRICE);
+  assert.ok(CONDO_MIN_PRICE < ROOM_TYPES.condo.cost);         // irgendwann lohnt sich der Bau nicht mehr
+
+  const tower = condoTower(1);
+  tower.floors[1][0].soldAt = tower.hour;
+  const cash = tower.cash;
+  assert.equal(demolishRoom(tower, 1, 0), '');
+  assert.equal(tower.cash, cash);
+  assert.equal(undoDemolition(tower), '');
+  assert.equal(tower.cash, cash);
+  assert.equal(tower.floors[1][0].soldAt, tower.hour);
+});
+
+test('Verkaufsdaten der Eigentumswohnungen überstehen das Speichern und werden geprüft', () => {
+  const state = condoTower(1);
+  state.floors[1][0].soldAt = state.hour;
+  state.condoSales = 3;
+  assert.deepEqual(loadGame(JSON.stringify(state)), state);
+  const old = newGame();
+  delete old.condoSales;
+  assert.equal(loadGame(JSON.stringify(old)).condoSales, 0);
+  for (const bad of [-1, 1.5, '2']) assert.deepEqual(loadGame(JSON.stringify({ ...old, condoSales: bad })), newGame());
+  state.floors[1][0].since = -5;
+  assert.deepEqual(loadGame(JSON.stringify(state)), newGame());
 });
