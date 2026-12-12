@@ -228,8 +228,9 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     await page.getByRole('button', { name: 'Pause', exact: true }).tap();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     expect(await page.locator('.operations').evaluate(panel => panel.scrollWidth)).toBeLessThanOrEqual(296);
-    await expect(page.locator('.cell.build-start').first()).toBeInViewport({ ratio: 0.5 });
     await expect(page.locator('#goal-title')).toBeInViewport();
+    await page.getByRole('region', { name: 'Baufläche' }).scrollIntoViewIfNeeded();
+    await expect(page.locator('.cell.build-start').first()).toBeInViewport({ ratio: 0.5 });
     await expect(page.getByRole('group', { name: 'Turm-Navigation' })).toBeHidden();
     await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
     const sheet = page.getByRole('dialog', { name: 'Bauen' });

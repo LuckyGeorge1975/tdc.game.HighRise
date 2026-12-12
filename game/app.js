@@ -519,10 +519,18 @@ function jumpToRoof() {
   setFocus(state.floors.length - 1, leftColumn(state), { focus: false });
 }
 
-byId('tower-roof').addEventListener('click', jumpToRoof);
-byId('tower-lobby').addEventListener('click', () => jumpToFloor(0));
+byId('tower-roof').addEventListener('click', () => {
+  jumpToRoof();
+  viewport.scrollIntoView({ block: 'nearest' });
+});
+byId('tower-lobby').addEventListener('click', () => {
+  jumpToFloor(0);
+  viewport.scrollIntoView({ block: 'nearest' });
+});
 towerFloor.addEventListener('change', () => {
-  if (towerFloor.value) jumpToFloor(Number(towerFloor.value));
+  if (!towerFloor.value) return;
+  jumpToFloor(Number(towerFloor.value));
+  viewport.scrollIntoView({ block: 'nearest' });
 });
 towerFloor.addEventListener('blur', () => { towerFloor.value = ''; });
 new ResizeObserver(updateTowerNav).observe(viewport);
