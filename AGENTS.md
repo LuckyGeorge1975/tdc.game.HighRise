@@ -32,7 +32,7 @@ Zusammenspiel: `traffic.js` liest nur `state.floors` und liefert über `liveStat
 Richtwerte (Seed 1, 3 Räume je Etage): 8 Etagen mit 1 Kabine laufen ruhig, 12 Etagen brauchen 2 Kabinen, 16 Etagen sind mit 3 Kabinen grenzwertig.
 
 ## Prüfstand, bekannte Lücken und nächste Schritte
-1. **Browserprüfung:** Auf Rechnern ohne Playwright-Chromium läuft `npm run test:browser` mit dem installierten Chrome, wenn `HIGHRISE_CHROMIUM` auf die `chrome.exe` zeigt (zuletzt 5 von 5 grün). Playwright prüft die Kabinenkapazität, die Auswahl einer Etage, Abriss mit Wiederherstellung und den Bau per Touch bei 320 Pixeln.
+1. **Browserprüfung:** Auf Rechnern ohne Playwright-Chromium läuft `npm run test:browser` mit dem installierten Chrome, wenn `HIGHRISE_CHROMIUM` auf die `chrome.exe` zeigt (zuletzt 5 von 5 grün). Playwright baut `dist/` vor dem Start selbst neu (die Tests laufen gegen `dist/`). Playwright prüft die Kabinenkapazität, die Auswahl einer Etage, Abriss mit Wiederherstellung und den Bau per Touch bei 320 Pixeln.
 2. **Spielstand:** Kabinen, Personen, Warteschlangen, Stress und Zufallszustand werden zusammen mit dem Turm gespeichert. Fehlen die Verkehrsdaten oder passen sie nicht zum Turm, startet der Verkehr zur gespeicherten Spielstunde neu.
 3. **Altes Stundenmodell** (`liftCapacity`, `else`-Zweig in `advanceHour`) ist nur noch für Tests da. Entweder entfernen und die Tests auf `live` umstellen oder bewusst behalten.
 4. **Nachlauf:** Ein ausgeblendeter Spiel-Tab hält die Simulation an. Bei der Rückkehr rechnet sie in der bisherigen Geschwindigkeit bis zu drei Spielstunden nach. Die Spielpause bleibt dabei wirksam.
