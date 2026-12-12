@@ -296,6 +296,9 @@ export const DAY_EVENTS = [
   { id: 'fair', title: 'Messe in der Stadt', text: 'Hotels, Restaurants und Cafés sind gefragt (+40 % Miete).', factor: { hotel: 1.4, restaurant: 1.4, cafe: 1.4 } },
   { id: 'street-party', title: 'Straßenfest', text: 'Läden und Cafés machen mehr Umsatz (+40 % Miete).', factor: { shop: 1.4, cafe: 1.4 } },
   { id: 'slump', title: 'Konjunkturflaute', text: 'Büros zahlen weniger (−20 % Miete).', factor: { office: 0.8 } },
+  { id: 'rain', title: 'Regentag', text: 'Kino, Cafés und Restaurants sind voll, Läden leer (+40 % bzw. −15 % Miete).', factor: { cinema: 1.4, cafe: 1.25, restaurant: 1.25, shop: 0.85 } },
+  { id: 'startup-hype', title: 'Start-up-Boom', text: 'Büros sind begehrt (+30 % Miete).', factor: { office: 1.3 } },
+  { id: 'wedding-season', title: 'Hochzeitssaison', text: 'Hotels, Restaurants und Penthäuser feiern mit (+30 % Miete).', factor: { hotel: 1.3, restaurant: 1.3, penthouse: 1.3 } },
   { id: 'housing-boom', title: 'Wohnungsmangel', text: 'Wohnungen sind gefragt (+25 % Miete).', factor: { flat: 1.25 } },
 ];
 const dayHash = day => {

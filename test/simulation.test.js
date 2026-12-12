@@ -356,19 +356,19 @@ function eventTower() {
   while (state.floors.length < 5) buildFloor(state);
   for (let floor = 1; floor < 5; floor++) {
     state.floors[floor] = [];
-    for (const [type, column] of [['office', 0], ['flat', 9], ['cafe', 6], ['hotel', 6]]) buildRoom(state, type, floor, column);
+    for (const [type, column] of [['office', 0], ['flat', 9], [floor === 4 ? 'hotel' : 'cafe', 6]]) buildRoom(state, type, floor, column);
   }
   return state;
 }
 
 test('Tagesereignisse sind reproduzierbar, ruhen die ersten Tage und betreffen nur passende Räume', () => {
   const state = eventTower();
-  const days = Array.from({ length: 200 }, (_, day) => dayEvent(state, day));
+  const days = Array.from({ length: 400 }, (_, day) => dayEvent(state, day));
   assert.deepEqual(days.slice(0, 2), [null, null]);
-  assert.deepEqual(days, Array.from({ length: 200 }, (_, day) => dayEvent(state, day)));
+  assert.deepEqual(days, Array.from({ length: 400 }, (_, day) => dayEvent(state, day)));
   const withEvent = days.filter(Boolean);
-  assert.ok(withEvent.length > 40 && withEvent.length < 90, String(withEvent.length));
-  assert.equal(new Set(withEvent.map(event => event.id)).size, DAY_EVENTS.length);
+  assert.ok(withEvent.length > 80 && withEvent.length < 180, String(withEvent.length));
+  assert.deepEqual([...new Set(withEvent.map(event => event.id))].sort(), DAY_EVENTS.map(event => event.id).sort());
 
   const day = days.findIndex(event => event?.id === 'slump');
   state.hour = day * 24 + 12;
