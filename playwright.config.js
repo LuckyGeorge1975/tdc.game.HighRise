@@ -11,7 +11,8 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.HIGHRISE_CHROMIUM || undefined },
   },
   webServer: {
-    command: 'node scripts/serve.js --dist',
+    // dist/ immer frisch bauen, sonst laufen die Tests gegen einen veralteten Stand.
+    command: 'npm run build && node scripts/serve.js --dist',
     env: { HOST: '127.0.0.1', PORT: '4173', BASE_PATH: prefix },
     url: origin + prefix,
   },
