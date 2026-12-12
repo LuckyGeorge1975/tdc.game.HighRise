@@ -119,6 +119,39 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     await expect(page.locator('#current-tool')).toContainText('Büro');
     await expect(page.locator('#floor-count')).toHaveText('14');
   });
+
+  test('Gefährdete Räume sind in der Liste und im Turm auffindbar', async ({ page }) => {
+    const game = { ...newGame(), speed: 0 };
+    while (game.floors.length < 13) game.floors.push([]);
+    expect(buildRoom(game, 'office', 11, 0)).toBe('');
+    game.strikes = { '1:0': 1, '11:0': 2 };
+    await page.addInitScript(saved => {
+      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+    }, JSON.stringify(game));
+    await page.goto('./');
+    await page.reload();
+
+    await expect(page.locator('#at-risk')).toHaveText('2 Räume');
+    const warnings = page.getByRole('list', { name: 'Gefährdete Räume' });
+    const first = warnings.getByRole('button').first();
+    await expect(first).toHaveAccessibleName(/Büro · Etage 11.*2 von 3 Verwarnungen/);
+    await first.tap();
+    const room = page.getByRole('dialog', { name: 'Büro · Etage 11' });
+    await expect(room.locator('#room-warning')).toContainText('2 von 3 Verwarnungen');
+    await room.getByRole('button', { name: 'Raumdetails schließen' }).tap();
+    const cell = page.getByRole('button', { name: 'Etage 11, Feld 1, Büro' });
+    await expect(cell).toBeFocused();
+    await expect(cell).toBeInViewport();
+    await expect(page.locator('#tower-level-11 .room.at-risk')).toBeVisible();
+    await expect(page.locator('#current-tool')).toContainText('Büro');
+
+    await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
+    await page.getByRole('button', { name: /^Abriss / }).tap();
+    await cell.tap();
+    await expect(page.locator('#at-risk')).toHaveText('1 Raum');
+    await expect(warnings.getByRole('button', { name: /Etage 11/ })).toHaveCount(0);
+    await expect(page.locator('#tower-level-11 .room.at-risk')).toHaveCount(0);
+  });
 });
 
 test('Schmales Fenster und Bau mit der Tastatur', async ({ page }) => {

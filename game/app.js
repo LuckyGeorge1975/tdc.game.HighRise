@@ -34,6 +34,7 @@ const construction = byId('construction');
 const compactView = matchMedia('(max-width: 720px)');
 const floorTraffic = byId('floor-traffic');
 const trafficFloor = byId('traffic-floor');
+const riskRooms = byId('risk-rooms');
 const roomButtons = new Map();
 const speedButtons = document.querySelectorAll('[data-speed]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -56,6 +57,7 @@ let landings = [];
 let carry = 0;
 let lastFrame = null;
 let hiddenSince = null;
+let displayedRisks = '';
 const peopleLayer = document.createElement('div');
 peopleLayer.className = 'people';
 peopleLayer.setAttribute('aria-hidden', 'true');
@@ -212,6 +214,7 @@ function updateHud() {
   byId('floor-count').textContent = state.floors.length;
   byId('drawing-caption').textContent = `SCHNITT A–A · ${COLUMNS} BAUFELDER`;
   for (const button of speedButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === state.speed));
+  updateRoomRisks();
 
   const goal = GOALS[state.milestone];
   byId('goal-title').textContent = goal?.title ?? 'Alle Stadtziele erreicht';
@@ -261,6 +264,8 @@ function drawTower() {
       for (const { type, start } of state.floors[floor]) {
         const room = document.createElement('div');
         room.className = `room ${type}`;
+        room.dataset.room = `${floor}:${start}`;
+        room.classList.toggle('at-risk', Boolean(state.strikes[room.dataset.room]));
         room.style.gridColumn = `${start + 1} / span ${ROOM_TYPES[type].width}`;
         room.innerHTML = `<div class="interior"><i></i><i></i><i></i></div><span>${ROOM_TYPES[type].name}</span>`;
         row.append(room);
@@ -440,6 +445,57 @@ function updateRoomDetails() {
   warning.hidden = !strikes;
 }
 
+function updateRoomRisks() {
+  const rooms = Object.entries(state.strikes).flatMap(([key, strikes]) => {
+    const [floor, column] = key.split(':').map(Number);
+    const room = roomAt(state, floor, column);
+    return room?.start === column ? [{ key, floor, column, type: room.type, strikes }] : [];
+  }).sort((a, b) => b.strikes - a.strikes || a.floor - b.floor || a.column - b.column);
+  const count = byId('at-risk');
+  count.textContent = rooms.length ? `${rooms.length} ${rooms.length === 1 ? 'Raum' : 'Räume'}` : 'keine';
+  count.classList.toggle('warning', rooms.length > 0);
+
+  const signature = rooms.map(({ key, type, strikes }) => `${key}:${type}:${strikes}`).join(',');
+  if (signature === displayedRisks) return;
+  displayedRisks = signature;
+  const keys = new Set(rooms.map(room => room.key));
+  for (const room of grid.querySelectorAll('.room')) {
+    room.classList.toggle('at-risk', keys.has(room.dataset.room));
+  }
+
+  const focused = riskRooms.contains(document.activeElement) ? document.activeElement.dataset.room : null;
+  riskRooms.replaceChildren(...rooms.map(({ key, floor, column, type, strikes }) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.room = key;
+    button.setAttribute('aria-haspopup', 'dialog');
+    const name = document.createElement('span');
+    name.textContent = `${ROOM_TYPES[type].name} · ${floorLabel(floor)}`;
+    const severity = document.createElement('strong');
+    severity.textContent = `${strikes}/${traffic.config.maxStrikes}`;
+    severity.setAttribute('aria-label', `${strikes} von ${traffic.config.maxStrikes} Verwarnungen`);
+    button.append(name, severity);
+    button.addEventListener('click', () => {
+      jumpToFloor(floor);
+      setFocus(floor, column);
+      openRoomDetails();
+    });
+    item.append(button);
+    return item;
+  }));
+  riskRooms.hidden = !rooms.length;
+  if (focused) {
+    const button = riskRooms.querySelector(`[data-room="${focused}"]`) ?? floorTraffic.querySelector('summary');
+    button.focus({ preventScroll: true });
+  }
+}
+
+function openRoomDetails() {
+  updateRoomDetails();
+  roomSheet.showModal();
+}
+
 roomSheet.addEventListener('close', () => getCell(focusCell.floor, focusCell.column)?.focus({ preventScroll: true }));
 
 grid.addEventListener('pointerover', event => showPreview(event.target.closest('.cell')));
@@ -460,8 +516,7 @@ grid.addEventListener('click', event => {
   setFocus(Number(cell.dataset.floor), Number(cell.dataset.column));
   const { floor, column } = focusCell;
   if (selected !== 'demolish' && roomAt(state, floor, column)) {
-    updateRoomDetails();
-    roomSheet.showModal();
+    openRoomDetails();
     return;
   }
   if (!selected) {
@@ -647,11 +702,8 @@ function updateTrafficInfo() {
   if (serviceStatus.textContent !== serviceMessage) serviceStatus.textContent = serviceMessage;
   serviceStatus.hidden = !service.length;
   byId('give-ups').textContent = `${info.giveUps} Pers.`;
-  const atRisk = Object.keys(traffic.strikes).length;
   const hasVenues = state.floors.some(floor => floor.some(room => ROOM_TYPES[room.type].visitors));
   byId('venue-demand').textContent = hasVenues ? `${Math.round(venueDemand(state) * 100)} %` : '–';
-  byId('at-risk').textContent = atRisk ? `${atRisk} Räume` : 'keine';
-  byId('at-risk').classList.toggle('warning', atRisk > 0);
   byId('wait-avg').textContent = info.boardings ? `${minutes.format(info.avgWaitMinutes)} min` : '–';
   byId('in-tower').textContent = `${(info.states.idle ?? 0) + (info.states.walking ?? 0) + waiting + (info.states.riding ?? 0)} Pers.`;
   updateFloorTraffic();
