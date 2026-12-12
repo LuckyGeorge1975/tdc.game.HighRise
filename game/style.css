@@ -243,6 +243,7 @@ kbd { border: 1px solid #4d5b68; border-radius: 3px; padding: 0 3px; color: var(
 .floor.sky { box-shadow: inset 0 3px 0 #f0c96a88; }
 .floor.sky .floor-number::after { content: ' ★'; color: #f0c96a; }
 .lift-car.service { opacity: .55; filter: grayscale(1); outline: 1px dashed #ffcf70; }
+.lift-car.located { z-index: 3; outline: 2px solid #fff; outline-offset: 2px; opacity: 1; }
 .people { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
 .people i {
   position: absolute; width: 7px; height: 16px; margin-left: -3.5px; border-radius: 4px 4px 1px 1px;
@@ -293,6 +294,17 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 10px; }
 }
 .floor-traffic p { margin: 8px 0 0; color: var(--muted); line-height: 1.5; }
 .floor-traffic p:empty { display: none; }
+#car-list { display: grid; gap: 5px; list-style: none; padding: 0; margin: 4px 0 0; }
+.car-jump {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 6px;
+  width: 100%; min-height: 42px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: #202b38; color: var(--text); font-size: 11px; text-align: left;
+}
+.car-jump:hover, .car-jump.located { border-color: var(--blue); }
+.car-jump.express .car-name { color: #ffe29a; }
+.car-load { white-space: nowrap; color: var(--teal); }
+.car-position { grid-column: 1 / -1; color: var(--muted); }
+.car-jump.service .car-position { color: var(--danger); }
 .activity ul { display: grid; gap: 8px; list-style: none; padding: 0; margin: 10px 0 0; }
 .activity li { display: grid; grid-template-columns: 38px 1fr; gap: 5px; font-size: 11px; line-height: 1.4; }
 .activity time { color: var(--muted); font: 11px ui-monospace, monospace; }

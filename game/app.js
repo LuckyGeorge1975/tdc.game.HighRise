@@ -17,11 +17,11 @@ const minutes = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const money = amount => numbers.format(amount) + ' €';
 const rentPerHour = amount => `${money(Math.round(amount * 10) / 10)}/h`;
 const hourLabel = hour => String(hour % 24).padStart(2, '0') + ':00';
-const serviceLabel = (index, until) => {
-  const minute = Math.floor(until / TICKS_PER_MINUTE);
-  const time = hourLabel(Math.floor(minute / 60)).slice(0, 3) + String(minute % 60).padStart(2, '0');
-  return `Kabine ${index} bis ${time} in Wartung`;
+const tickTimeLabel = tick => {
+  const minute = Math.floor(tick / TICKS_PER_MINUTE);
+  return hourLabel(Math.floor(minute / 60)).slice(0, 3) + String(minute % 60).padStart(2, '0');
 };
+const serviceLabel = (index, until) => `Kabine ${index} bis ${tickTimeLabel(until)} in Wartung`;
 const floorLabel = floor => floor === 0 ? 'Erdgeschoss' : `Etage ${floor}`;
 const saveKey = 'highrise.save.v1';
 const grid = byId('tower-grid');
@@ -34,6 +34,8 @@ const construction = byId('construction');
 const compactView = matchMedia('(max-width: 720px)');
 const floorTraffic = byId('floor-traffic');
 const trafficFloor = byId('traffic-floor');
+const carOverview = byId('car-overview');
+const carList = byId('car-list');
 const roomButtons = new Map();
 const speedButtons = document.querySelectorAll('[data-speed]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -52,6 +54,7 @@ let traffic;
 let savedTrafficTick;
 let liftCars = [];
 let displayedCarFloors = [];
+let locatedCar = -1;
 let landings = [];
 let carry = 0;
 let lastFrame = null;
@@ -66,6 +69,7 @@ function startTraffic() {
     createTraffic(state, { seed: state.hour + 1, minute: state.hour * 60, cars: state.lift, express: state.express, strikes: state.strikes });
   delete state.traffic;
   displayedCarFloors = [];
+  locatedCar = -1;
   carry = 0;
   lastFrame = null;
   hiddenSince = null;
@@ -603,6 +607,7 @@ function renderTraffic(alpha, elapsed = 0) {
     liftCars[index].textContent = car.load.length || '';
     liftCars[index].classList.toggle('service', inService(traffic, car));
     liftCars[index].classList.toggle('express', Boolean(car.express));
+    liftCars[index].classList.toggle('located', index === locatedCar);
   });
   const alive = new Set();
   for (const p of traffic.persons) {
@@ -655,9 +660,58 @@ function updateTrafficInfo() {
   byId('at-risk').classList.toggle('warning', atRisk > 0);
   byId('wait-avg').textContent = info.boardings ? `${minutes.format(info.avgWaitMinutes)} min` : '–';
   byId('in-tower').textContent = `${(info.states.idle ?? 0) + (info.states.walking ?? 0) + waiting + (info.states.riding ?? 0)} Pers.`;
+  updateCarOverview();
   updateFloorTraffic();
   if (roomSheet.open) updateRoomDetails();
 }
+
+function locateCar(index) {
+  locatedCar = index;
+  jumpToFloor(Math.round(displayedCarFloors[index]));
+  liftCars.forEach((car, position) => car.classList.toggle('located', position === index));
+  updateCarOverview();
+  viewport.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  viewport.focus({ preventScroll: true });
+}
+
+function updateCarOverview() {
+  if (!carOverview.open) return;
+  while (carList.children.length > traffic.cars.length) carList.lastElementChild.remove();
+  traffic.cars.forEach((car, index) => {
+    let button = carList.children[index]?.firstElementChild;
+    if (!button) {
+      const item = document.createElement('li');
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'car-jump';
+      button.title = 'Kabine im Turm anzeigen';
+      button.innerHTML = '<strong class="car-name"></strong><span class="car-load"></span><span class="car-position"></span>';
+      button.addEventListener('click', () => locateCar(index));
+      item.append(button);
+      carList.append(item);
+    }
+
+    const service = inService(traffic, car);
+    let position = floorLabel(car.floor);
+    if (car.phase === 'moving') position += ` → ${floorLabel(car.floor + car.dir * (car.step ?? 1))}`;
+    if (service) position += ` · Wartung bis ${tickTimeLabel(car.service.until)}`;
+    else if (car.phase !== 'moving') position += car.phase === 'doors' ? ' · Halt' : ' · Bereit';
+    button.classList.toggle('express', Boolean(car.express));
+    button.classList.toggle('service', service);
+    button.classList.toggle('located', index === locatedCar);
+
+    const labels = [
+      `Kabine ${index + 1} · ${car.express ? 'Express' : 'Lokal'}`,
+      `${car.load.length}/${traffic.config.carCapacity}`,
+      position,
+    ];
+    labels.forEach((label, part) => {
+      if (button.children[part].textContent !== label) button.children[part].textContent = label;
+    });
+  });
+}
+
+carOverview.addEventListener('toggle', updateCarOverview);
 
 function updateFloorTraffic() {
   if (!floorTraffic.open) return;

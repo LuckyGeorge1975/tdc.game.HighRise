@@ -119,6 +119,36 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     await expect(page.locator('#current-tool')).toContainText('Büro');
     await expect(page.locator('#floor-count')).toHaveText('14');
   });
+
+  test('Lokal- und Expresskabinen lassen sich im Aufzugsverkehr einzeln finden', async ({ page }) => {
+    const game = { ...newGame(), hour: 13, lift: 2, express: 2, speed: 0 };
+    while (game.floors.length < 13) game.floors.push([]);
+    const traffic = createTraffic(game, { minute: 13 * 60 + 46, cars: game.lift, express: game.express });
+    traffic.cars[1].service = { from: traffic.tick - TICKS_PER_HOUR, until: traffic.tick + TICKS_PER_MINUTE };
+    Object.assign(traffic.cars[2], { floor: 8, dir: 1, step: 4, phase: 'moving', timer: 1 });
+    traffic.cars[3].floor = 4;
+    await page.addInitScript(saved => {
+      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+    }, JSON.stringify({ ...game, traffic }));
+    await page.goto('./');
+    await page.reload();
+    await page.getByText('Kabinen im Detail', { exact: true }).tap();
+    const cars = page.getByRole('list', { name: 'Aufzugskabinen' });
+    await expect(cars.getByRole('button')).toHaveCount(4);
+    await expect(cars.getByRole('button', { name: /Kabine 2 · Lokal/ })).toContainText('Wartung bis 13:47');
+    const express = cars.getByRole('button', { name: /Kabine 3 · Express/ });
+    await expect(express).toContainText('Etage 8 → Etage 12');
+    await expect(express.locator('.car-load')).toHaveText('0/8');
+    await express.tap();
+    const viewport = page.getByRole('region', { name: 'Baufläche' });
+    await expect(viewport).toBeFocused();
+    await expect(page.locator('.lift-car').nth(2)).toHaveClass(/located/);
+    await expect(page.locator('.lift-car.located')).toBeInViewport();
+    await cars.getByRole('button', { name: /Kabine 4 · Express/ }).tap();
+    await expect(page.locator('.lift-car').nth(3)).toHaveClass(/located/);
+    await expect(page.locator('.lift-car.located')).toHaveCount(1);
+    await expect(page.locator('.lift-car.located')).toBeInViewport();
+  });
 });
 
 test('Schmales Fenster und Bau mit der Tastatur', async ({ page }) => {
