@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -153,7 +153,7 @@ test('Restaurant und Hotel werden erst durch spätere Stadtziele frei und nennen
   assert.match(buildRoom(state, 'hotel', 3, 0), new RegExp(GOALS[2].title));
   assert.deepEqual(unlockedBy(1), ['Café', 'Eigentumswohnung']);
   assert.deepEqual(unlockedBy(2), ['Restaurant']);
-  assert.deepEqual(unlockedBy(3), ['Hotel', 'Hausmeister']);
+  assert.deepEqual(unlockedBy(3), ['Hotel', 'Sicherheit', 'Hausmeister']);
   state.milestone = 2;
   assert.equal(buildRoom(state, 'restaurant', 3, 0), '');
   assert.ok(buildRoom(state, 'hotel', 3, 6));
@@ -492,4 +492,53 @@ test('Verkaufsdaten der Eigentumswohnungen überstehen das Speichern und werden 
   for (const bad of [-1, 1.5, '2']) assert.deepEqual(loadGame(JSON.stringify({ ...old, condoSales: bad })), newGame());
   state.floors[1][0].since = -5;
   assert.deepEqual(loadGame(JSON.stringify(state)), newGame());
+});
+
+function securityTower(floors, guards) {
+  const state = newGame();
+  state.cash = 1e9;
+  state.milestone = 4;
+  state.floors = Array.from({ length: floors }, () => []);
+  for (let floor = 1; floor < floors; floor++) buildRoom(state, 'office', floor, 0);
+  for (let index = 0; index < guards; index++) assert.equal(buildRoom(state, 'security', 1 + index, 6), '');
+  return state;
+}
+
+test('Einbrüche sind selten, reproduzierbar und werden von der Sicherheitszentrale abgedeckt', () => {
+  const bare = securityTower(13, 0);
+  const days = Array.from({ length: 300 }, (_, day) => burglary(bare, day));
+  assert.deepEqual(days, Array.from({ length: 300 }, (_, day) => burglary(bare, day)));
+  assert.ok(days.slice(0, 3).every(entry => entry === null));
+  const hits = days.filter(Boolean);
+  assert.ok(hits.length > 15 && hits.length < 50, String(hits.length));
+  assert.ok(hits.every(entry => entry.loss === entry.damage && entry.damage <= BURGLARY_MAX_LOSS && !entry.prevented));
+
+  assert.equal(securityCoverage(bare), 0);
+  const half = securityTower(13, 1);
+  assert.equal(securityCoverage(half), SECURITY_FLOORS / 12);
+  const day = days.findIndex(Boolean);
+  assert.ok(burglary(half, day).loss < burglary(bare, day).loss);
+  const full = securityTower(13, 2);
+  assert.equal(securityCoverage(full), 1);
+  assert.deepEqual([burglary(full, day).loss, burglary(full, day).prevented], [0, true]);
+  bare.dayEvents = false;
+  assert.equal(burglary(bare, day), null);
+  assert.equal(burglary({ ...newGame(), floors: [[], [], []] }, day), null);   // ohne Ziele kein Einbruch
+});
+
+test('Ein Einbruch kostet zu Tagesbeginn Geld und steht in der Chronik, mit Sicherheit wird er vereitelt', () => {
+  const state = securityTower(13, 0);
+  const day = Array.from({ length: 300 }, (_, index) => index).find(index => burglary(state, index));
+  state.dayEvents = true;
+  state.hour = day * 24 - 1;
+  state.satisfaction = 70;
+  const loss = burglary(state, day).loss;
+  const before = state.cash;
+  advanceHour(state, { waiting: 0, meanPeak: 100, reliability: 1 });
+  assert.match(state.history.map(entry => entry.message).join(), /Einbruch in der Nacht/);
+  assert.ok(before - state.cash > loss - 500);
+  const guarded = securityTower(13, 2);
+  guarded.hour = day * 24 - 1;
+  advanceHour(guarded, { waiting: 0, meanPeak: 100, reliability: 1 });
+  assert.match(guarded.history.map(entry => entry.message).join(), /Sicherheitsdienst/);
 });

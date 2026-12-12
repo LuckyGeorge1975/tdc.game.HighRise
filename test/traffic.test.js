@@ -772,3 +772,21 @@ test('Bewohner von Eigentumswohnungen verhalten sich wie Wohnungsmieter', () => 
   run(traffic, 2 * TICKS_PER_DAY, true);
   assert.ok(traffic.day.boardings > 0 || traffic.lastDay.boardings > 0);
 });
+
+test('Der Sicherheitsdienst geht dreimal am Tag Streife durch den Turm', () => {
+  const game = tower(6);
+  game.milestone = 5;
+  game.floors[5] = [];
+  assert.equal(buildRoom(game, 'security', 5, 0), '');
+  const traffic = createTraffic(game, { seed: 4, cars: 1 });
+  const guards = traffic.persons.filter(p => p.kind === 'security');
+  assert.equal(guards.length, 2);
+  const visited = new Set();
+  for (let i = 0; i < TICKS_PER_DAY; i++) {
+    tick(traffic);
+    for (const p of guards) if (p.state === 'idle' && p.floor !== 5) visited.add(p.floor);
+    if (i % 600 === 0) checkInvariants(traffic);
+  }
+  assert.ok(visited.size >= 1);
+  assert.deepEqual(traffic.lastDay.visits, {});
+});

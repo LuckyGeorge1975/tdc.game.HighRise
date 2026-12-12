@@ -19,6 +19,7 @@ export const ROOM_TYPES = {
   restaurant: { name: 'Restaurant', width: 3, cost: 9000, income: 46, people: 5, icon: 'restaurant', tag: 'Gastro', available: 3, visitors: 24 },
   hotel: { name: 'Hotel', width: 3, cost: 10800, income: 30, people: 6, icon: 'hotel', tag: 'Gäste', available: 4 },
   condo: { name: 'Eigentumswohnung', width: 3, cost: 6000, income: 0, soldIncome: 8, sale: 20000, people: 5, icon: 'condo', tag: 'Verkauf', available: 2 },
+  security: { name: 'Sicherheit', width: 2, cost: 5000, income: 0, upkeep: 8, people: 2, icon: 'security', tag: 'Service', available: 4 },
   housekeeping: { name: 'Hausmeister', width: 2, cost: 4000, income: 0, upkeep: 6, people: 2, icon: 'housekeeping', tag: 'Service', available: 4 },
   cinema: { name: 'Kino', width: 4, cost: 14000, income: 60, people: 4, icon: 'cinema', tag: 'Kultur', available: 5, visitors: 60 },
 };
@@ -232,6 +233,26 @@ export function dayEvent(state, day = Math.floor(state.hour / 24)) {
   return Object.keys(event.factor).some(type => types.has(type)) ? event : null;
 }
 
+// Einbrüche: An etwa jedem zehnten Tag (ab Tag 4) versucht jemand, in Läden, Lokale, Hotels und Büros einzubrechen. Eine
+// Sicherheitszentrale deckt `SECURITY_FLOORS` Etagen ab; ohne ausreichende Abdeckung geht Geld verloren.
+export const SECURITY_FLOORS = 6;
+export const BURGLARY_LOSS_PER_ROOM = 400;
+export const BURGLARY_MAX_LOSS = 8000;
+const BURGLARY_TARGETS = ['office', 'shop', 'cafe', 'restaurant', 'hotel', 'cinema'];
+export function securityCoverage(state) {
+  const keepers = state.floors.flat().filter(room => room.type === 'security').length;
+  return Math.min(1, keepers * SECURITY_FLOORS / Math.max(1, state.floors.length - 1));
+}
+// Schaden eines Einbruchs an diesem Tag (0 = kein Einbruch) und ob er verhindert wurde.
+export function burglary(state, day = Math.floor(state.hour / 24)) {
+  if (state.dayEvents === false || day < 3 || dayHash(day * 31 + 7) % 100 >= 10) return null;
+  const targets = state.floors.flat().filter(room => BURGLARY_TARGETS.includes(room.type)).length;
+  if (!targets) return null;
+  const damage = Math.min(BURGLARY_MAX_LOSS, targets * BURGLARY_LOSS_PER_ROOM);
+  const coverage = securityCoverage(state);
+  return { damage, loss: Math.round(damage * (1 - coverage)), prevented: coverage >= 1 };
+}
+
 // venueFill (optional): gemessene Auslastung je Lokal (0 bis 1, Schlüssel `venueKey`) aus dem Verkehr.
 // Lokale ohne Messwert (noch keine Besuchsdaten) rechnen mit der Erwartung `venueDemand`.
 export function hourlyNet(state, reliability = 1, venueFill) {
@@ -291,6 +312,12 @@ export function advanceHour(state, live) {
     appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
     const event = dayEvent(state);
     if (event) appendEvent(state, `${event.title}: ${event.text}`);
+    const theft = burglary(state);
+    if (theft?.prevented) appendEvent(state, 'Einbruchsversuch: Der Sicherheitsdienst hat die Täter gestellt.');
+    else if (theft) {
+      state.cash -= theft.loss;
+      appendEvent(state, `Einbruch in der Nacht: −${theft.loss.toLocaleString('de-DE')} €. Eine Sicherheitszentrale deckt ${SECURITY_FLOORS} Etagen ab.`);
+    }
   }
 
   const goal = GOALS[state.milestone];

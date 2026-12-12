@@ -20,6 +20,7 @@ const paths = {
   hotel: 'M3 19V6m0 9h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6M7.5 12.5h.01',
   cinema: 'M3 5h18v14H3zM3 9h18M3 15h18M7 5v4m5-4v4m5-4v4M7 15v4m5-4v4m5-4v4',
   condo: 'M3 19V9l9-6 9 6v10zm6 0v-7h6v7M12 6v.01',
+  security: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zm-3 9 2 2 4-4',
   housekeeping: 'M12 3v9m-3 0h6l3 9H6zM9 16h6',
   close: 'm6 6 12 12M18 6 6 18',
 };
