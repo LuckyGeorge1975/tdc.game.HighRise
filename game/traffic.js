@@ -283,6 +283,16 @@ function buildPlan(t, p) {
       }
     }
     add(1020, 1050, out);                             // Feierabend 17:00–17:30
+  } else if (p.kind === 'security') {
+    add(390, 450, home);                              // Dienstbeginn 6:30–7:30
+    const others = t.persons.filter(q => q.kind !== 'security');
+    for (const round of [540, 720, 900]) {             // drei Streifengänge durch den Turm
+      if (!others.length) break;
+      const { roomFloor: floor, homeX: x } = others[Math.floor(random(t) * others.length)];
+      const start = round + between(t, 0, 20);
+      legs.push({ at: minutes(start), floor, x }, { at: minutes(start + between(t, 15, 30)), ...home });
+    }
+    add(1080, 1140, out);                             // Feierabend 18:00–19:00
   } else if (p.kind === 'cinema') {
     add(660, 720, home);                              // Personal ab 11:00
     add(1350, 1410, out);                             // nach der letzten Vorstellung
