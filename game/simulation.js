@@ -18,11 +18,18 @@ export const ROOM_TYPES = {
   cafe: { name: 'Café', width: 2, cost: 5200, income: 30, people: 4, icon: 'cafe', tag: 'Freizeit', available: 2, visitors: 16 },
   restaurant: { name: 'Restaurant', width: 3, cost: 9000, income: 46, people: 5, icon: 'restaurant', tag: 'Gastro', available: 3, visitors: 24 },
   hotel: { name: 'Hotel', width: 3, cost: 10800, income: 30, people: 6, icon: 'hotel', tag: 'Gäste', available: 4 },
+  condo: { name: 'Eigentumswohnung', width: 3, cost: 6000, income: 0, soldIncome: 8, sale: 20000, people: 5, icon: 'condo', tag: 'Verkauf', available: 2 },
   housekeeping: { name: 'Hausmeister', width: 2, cost: 4000, income: 0, upkeep: 6, people: 2, icon: 'housekeeping', tag: 'Service', available: 4 },
   cinema: { name: 'Kino', width: 4, cost: 14000, income: 60, people: 4, icon: 'cinema', tag: 'Kultur', available: 5, visitors: 60 },
 };
 // Besuche pro Tag und Person aus diesen Räumen bei Läden, Cafés und Restaurants (Mittag, Abend).
-export const VISIT_RATE = { office: 0.8, flat: 0.35, hotel: 0.5 };
+export const VISIT_RATE = { office: 0.8, flat: 0.35, condo: 0.35, hotel: 0.5 };
+// Eigentumswohnungen werden nach einer Wartezeit verkauft (einmalig), der Preis sinkt mit jedem Verkauf (Marktsättigung).
+export const CONDO_SALE_HOURS = 30;
+export const CONDO_MIN_SATISFACTION = 72;
+export const CONDO_PRICE_DROP = 1500;
+export const CONDO_MIN_PRICE = 4000;
+export const condoPrice = state => Math.max(CONDO_MIN_PRICE, ROOM_TYPES.condo.sale - CONDO_PRICE_DROP * state.condoSales);
 
 // Läden, Cafés und Restaurants leben von Kundschaft aus dem Haus: Ihre Miete wird mit dem Anteil
 // ihrer Besucherplätze gewichtet, den die übrigen Räume tatsächlich füllen können (0 bis 1).
@@ -76,7 +83,7 @@ export function unlockedBy(milestone) {
 export function newGame() {
   return {
     version: 1, cash: 42000, hour: 8, satisfaction: 76, lift: 1, express: 0, queue: 0,
-    milestone: 0, speed: 1, strikes: {}, dayEvents: true,
+    milestone: 0, speed: 1, strikes: {}, dayEvents: true, condoSales: 0,
     floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }],
       [{ type: 'office', start: 6 }]],
     history: [{ hour: 8, message: 'Der Turm ist eröffnet.' }],
@@ -121,7 +128,7 @@ export function buildRoom(state, type, floor, column) {
   const problem = roomProblem(state, type, floor, column);
   if (problem) return problem;
   state.cash -= ROOM_TYPES[type].cost;
-  state.floors[floor].push({ type, start: column });
+  state.floors[floor].push(type === 'condo' ? { type, start: column, since: state.hour } : { type, start: column });
   appendEvent(state, `${ROOM_TYPES[type].name} in Etage ${floor} eröffnet.`);
   if (type === 'hotel' && serviceCoverage(state) < 1) {
     appendEvent(state, `Hotels brauchen Hausmeister: Ein Hausmeisterraum betreut ${HOTELS_PER_HOUSEKEEPING} Hotels, sonst sinkt die Hotelmiete bis auf ${HOTEL_MIN_SERVICE * 100} %.`);
@@ -134,7 +141,7 @@ export function demolishRoom(state, floor, column) {
   if (!room) return 'Wähle einen bestehenden Raum für den Abriss.';
   state.floors[floor] = state.floors[floor].filter(candidate => candidate !== room);
   const key = `${floor}:${room.start}`;
-  const refund = Math.floor(ROOM_TYPES[room.type].cost / 2);
+  const refund = room.soldAt === undefined ? Math.floor(ROOM_TYPES[room.type].cost / 2) : 0;   // Verkaufte Wohnungen gehören den Käufern
   state.cash += refund;
   state.lastDemolition = { floor, room, strikes: state.strikes[key] ?? 0, refund };
   delete state.strikes[key];
@@ -236,12 +243,27 @@ export function hourlyNet(state, reliability = 1, venueFill) {
     for (const room of floor) {
       const info = ROOM_TYPES[room.type];
       upkeep += info.upkeep ?? 0;
-      rent += info.income * (event?.factor[room.type] ?? 1) * (room.type === 'hotel' ? hotelService : 1) *
+      rent += (room.soldAt === undefined ? info.income : info.soldIncome ?? info.income) * (event?.factor[room.type] ?? 1) * (room.type === 'hotel' ? hotelService : 1) *
         (info.visitors ? venueFill?.[venueKey(level, room)] ?? demand : 1);
     }
   });
   return Math.round(rent * reliability * (0.55 + state.satisfaction / 200)) -
     (state.floors.length * 3 + state.lift * 4 + state.express * 6 + upkeep);
+}
+
+// Verkauft Eigentumswohnungen, die lange genug fertig sind, solange der Turm einen guten Ruf hat.
+function sellCondos(state, reliability) {
+  if (state.satisfaction < CONDO_MIN_SATISFACTION || reliability < 0.9) return;
+  state.floors.forEach((floor, level) => {
+    for (const room of floor) {
+      if (room.type !== 'condo' || room.soldAt !== undefined || state.hour - (room.since ?? state.hour) < CONDO_SALE_HOURS) continue;
+      const price = condoPrice(state);
+      room.soldAt = state.hour;
+      state.condoSales++;
+      state.cash += price;
+      appendEvent(state, `Eigentumswohnung in Etage ${level} verkauft: +${price.toLocaleString('de-DE')} €`);
+    }
+  });
 }
 
 // live (optional): { waiting, meanPeak, reliability } aus der Verkehrssimulation (traffic.js).
@@ -263,6 +285,7 @@ export function advanceHour(state, live) {
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
   state.cash += hourlyNet(state, live?.reliability, live?.venueFill);
+  sellCondos(state, live?.reliability ?? 1);
   if (clock === 0) {
     appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
     const event = dayEvent(state);
@@ -288,6 +311,7 @@ export function loadGame(raw) {
         !Number.isSafeInteger(saved.cash) || !Number.isSafeInteger(saved.hour) || saved.hour < 0 ||
         !Number.isInteger(saved.lift) || saved.lift < 1 || saved.lift > MAX_LIFT ||
         (saved.dayEvents !== undefined && typeof saved.dayEvents !== 'boolean') ||
+        (saved.condoSales !== undefined && !(Number.isSafeInteger(saved.condoSales) && saved.condoSales >= 0)) ||
         (saved.express !== undefined && !(Number.isInteger(saved.express) && saved.express >= 0 && saved.express <= EXPRESS_MAX)) ||
         !Number.isInteger(saved.milestone) || saved.milestone < 0 || saved.milestone > GOALS.length ||
         !Number.isInteger(saved.satisfaction) || saved.satisfaction < 0 || saved.satisfaction > 100 ||
@@ -298,6 +322,7 @@ export function loadGame(raw) {
       const occupied = new Set([SHAFT]);
       for (const room of floor) {
         if (!room || !Object.hasOwn(ROOM_TYPES, room.type) || !Number.isInteger(room.start) || room.start < 0 ||
+            [room.since, room.soldAt].some(hour => hour !== undefined && !(Number.isSafeInteger(hour) && hour >= 0)) ||
             room.start + ROOM_TYPES[room.type].width > COLUMNS) return newGame();
         for (let cell = room.start; cell < room.start + ROOM_TYPES[room.type].width; cell++) {
           if (occupied.has(cell)) return newGame();
@@ -307,6 +332,7 @@ export function loadGame(raw) {
     }
     saved.express ??= 0;
     saved.dayEvents ??= true;
+    saved.condoSales ??= 0;
     const strikes = saved.strikes;
     saved.strikes = strikes && typeof strikes === 'object' && !Array.isArray(strikes) &&
       Object.entries(strikes).every(([key, count]) => /^\d+:\d+$/.test(key) && Number.isInteger(count) && count >= 1 && count <= 9) ?

@@ -683,3 +683,18 @@ test('Hausmeister kontrollieren die Hotels viermal am Tag und zählen nicht als 
   assert.deepEqual(traffic.visitAvg, {});
   assert.deepEqual(liveStats(traffic).venueFill, {});
 });
+
+test('Bewohner von Eigentumswohnungen verhalten sich wie Wohnungsmieter', () => {
+  const game = newGame();
+  game.milestone = 2;
+  game.cash = 1e9;
+  game.floors = [[], [], []];
+  buildRoom(game, 'condo', 1, 0);
+  buildRoom(game, 'flat', 2, 0);
+  const traffic = createTraffic(game, { seed: 5, cars: 1 });
+  const condo = traffic.persons.filter(p => p.kind === 'condo');
+  assert.equal(condo.length, 5);
+  assert.ok(condo.every(p => p.state === 'idle' && p.floor === 1));
+  run(traffic, 2 * TICKS_PER_DAY, true);
+  assert.ok(traffic.day.boardings > 0 || traffic.lastDay.boardings > 0);
+});
