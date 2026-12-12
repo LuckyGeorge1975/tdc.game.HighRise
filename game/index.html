@@ -27,11 +27,10 @@
 
   <main>
     <div class="overview" aria-label="Kennzahlen">
-      <div class="metric money"><span class="metric-icon" data-icon="wallet"></span><div><span>Kontostand</span><strong id="cash"></strong><small id="hourly-net"></small></div></div>
+      <div class="metric money"><span class="metric-icon" data-icon="wallet"></span><div><span>Kontostand</span><strong id="cash"></strong><small id="hourly-net"></small><button type="button" class="build-status-button" id="debug-indicator" aria-haspopup="dialog" aria-controls="settings" hidden></button></div></div>
       <div class="metric"><span class="metric-icon" data-icon="people"></span><div><span>Belegung</span><strong id="population"></strong></div></div>
-      <div class="metric metric-stars"><span class="metric-icon" data-icon="smile"></span><div><span>Sterne</span><strong id="stars"></strong></div></div>
       <div class="metric"><span class="metric-icon" data-icon="smile"></span><div><span>Zufriedenheit</span><strong id="satisfaction"></strong></div></div>
-      <div class="metric"><span class="metric-icon" data-icon="layers"></span><div><span>Stockwerke</span><strong id="floor-count"></strong></div></div>
+      <div class="metric"><span class="metric-icon" data-icon="layers"></span><div><span>Stockwerke</span><div class="floor-metrics"><strong id="floor-count"></strong><button class="build-status-button" type="button" id="stars" aria-haspopup="dialog" aria-controls="stars-details"></button></div></div></div>
     </div>
 
     <section class="panel goal" aria-labelledby="goal-title">
@@ -61,8 +60,24 @@
           <header class="blueprint-head">
             <div><span class="blueprint-title-dot"></span><h2 id="tower-title">Turmansicht</h2></div>
             <span id="drawing-caption"></span>
+            <label class="heatmap-label" for="heatmap-mode">Ansicht</label>
+            <select id="heatmap-mode">
+              <option value="normal">Normal</option>
+              <option value="income">Ertrag</option>
+              <option value="visits">Besuche</option>
+              <option value="presence">Anwesenheit</option>
+            </select>
             <button type="button" id="build-open" aria-haspopup="dialog" aria-controls="build-sheet">Bauen</button>
           </header>
+          <div class="heatmap-bar" id="heatmap-bar" hidden>
+            <label id="heatmap-period-label" for="heatmap-period" hidden>Zeitraum</label>
+            <select id="heatmap-period" hidden>
+              <option value="yesterday">Gestern</option>
+              <option value="today">Heute</option>
+            </select>
+            <ul id="heatmap-legend" aria-label="Legende" hidden></ul>
+            <p id="heatmap-note" hidden></p>
+          </div>
           <div class="build-status">
             <div class="build-selection">
               <span id="current-tool"></span>
@@ -87,9 +102,12 @@
               </div>
             </div>
           </div>
-          <footer class="blueprint-footer"><span class="save-state" id="save-state"></span></footer>
+          <footer class="blueprint-footer">
+            <span class="save-state" id="save-state"></span>
+            <button type="button" class="build-status-button" id="settings-open-mobile" aria-haspopup="dialog" aria-controls="settings">Einstellungen</button>
+          </footer>
         </section>
-        <section class="tower-actions panel" aria-labelledby="tower-actions-title">
+        <section class="tower-actions panel" id="tower-actions" aria-labelledby="tower-actions-title">
           <h2 id="tower-actions-title">Turmausbau</h2>
           <div class="build-actions">
             <button type="button" id="floor-build" class="tool"><span class="tool-icon utility" data-icon="layers"></span><span class="tool-copy"><strong>Stockwerk</strong><small>Über dem Dach</small></span><b id="floor-price"></b></button>
@@ -97,6 +115,17 @@
             <button type="button" id="express-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Schnellaufzug</strong><small id="express-label"></small></span><b id="express-price"></b></button>
             <button type="button" id="demolish" class="tool" aria-pressed="false"><span class="tool-icon utility" data-icon="close"></span><span class="tool-copy"><strong>Abriss</strong><small>Bis zu 50 % Gutschrift</small></span></button>
           </div>
+          <details class="layout-tools">
+            <summary>Grundriss erweitern</summary>
+            <p id="layout-summary"></p>
+            <div class="layout-actions">
+              <button type="button" class="build-status-button" id="extend-west">Links erweitern <small></small></button>
+              <button type="button" class="build-status-button" id="extend-east">Rechts erweitern <small></small></button>
+              <button type="button" class="build-status-button" id="dig-basement">Untergeschoss bauen <small></small></button>
+              <button type="button" class="build-status-button" id="move-shaft" aria-pressed="false">Schacht versetzen <small></small></button>
+            </div>
+            <p id="layout-feedback" role="status" hidden></p>
+          </details>
         </section>
       </div>
 
@@ -121,6 +150,18 @@
             <p id="floor-destinations"></p>
           </details>
         </section>
+        <section class="building-services" id="building-services" aria-labelledby="building-services-title" hidden>
+          <h2 id="building-services-title"><span data-icon="tower"></span>Gebäudebetrieb</h2>
+          <div class="building-service" id="security-summary" hidden>
+            <div class="service-metric"><span>Einbruchschutz</span><strong id="security-coverage"></strong></div>
+            <p id="security-note"></p>
+            <button type="button" class="build-status-button" id="security-plan" hidden>Sicherheit bauen</button>
+          </div>
+          <div class="building-service" id="condo-summary" hidden>
+            <div class="service-metric"><span>Eigentumswohnungen</span><strong id="condo-count"></strong></div>
+            <button type="button" class="build-status-button" id="condo-inspect" hidden>Offenen Verkauf ansehen</button>
+          </div>
+        </section>
         <section class="activity">
           <h2><span data-icon="activity"></span>Chronik</h2>
           <ul id="history"></ul>
@@ -143,10 +184,18 @@
       <div id="room-forecast-row" hidden><dt>Miete vor Abzügen<small id="room-rent-source"></small></dt><dd id="room-forecast"></dd></div>
       <div id="room-visits-row" hidden><dt>Besuche</dt><dd id="room-visits"></dd></div>
       <div id="room-cinema-row" hidden><dt>Nächste Vorstellung</dt><dd id="room-cinema"></dd></div>
+      <div id="room-heatmap-row" hidden><dt id="room-heatmap-label"><span></span><small></small></dt><dd id="room-heatmap-value"></dd></div>
       <div id="room-service-row" hidden><dt id="room-service-label"></dt><dd id="room-service"></dd></div>
       <div id="room-sale-row" hidden><dt>Verkauf<small id="room-sale-hint"></small></dt><dd id="room-sale"></dd></div>
     </dl>
     <p id="room-warning" hidden></p>
+  </dialog>
+
+  <dialog id="stars-details" aria-labelledby="stars-title">
+    <form method="dialog"><button class="icon-button dialog-close" aria-label="Sterne-Wertung schließen" data-icon="close"></button></form>
+    <h2 id="stars-title">Sterne-Wertung</h2>
+    <p id="star-bonus"></p>
+    <p id="star-next"></p>
   </dialog>
 
   <dialog id="settings" aria-labelledby="settings-title">
