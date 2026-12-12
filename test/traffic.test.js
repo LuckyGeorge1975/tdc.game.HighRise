@@ -734,3 +734,26 @@ test('Ein Turm nur mit Kino und ohne Ausflugsziele bleibt stabil', () => {
   run(traffic, 2 * TICKS_PER_DAY, true);
   assert.deepEqual(Object.keys(traffic.persons.reduce((kinds, p) => ({ ...kinds, [p.kind]: 1 }), {})), ['cinema']);
 });
+
+test('Hausmeister kontrollieren die Hotels viermal am Tag und zählen nicht als Besucher', () => {
+  const game = newGame();
+  game.cash = 1e9;
+  game.milestone = 5;
+  game.floors = [[], [], [], []];
+  buildRoom(game, 'hotel', 1, 0);
+  buildRoom(game, 'hotel', 3, 0);
+  buildRoom(game, 'housekeeping', 2, 6);
+  const traffic = createTraffic(game, { seed: 3, cars: 1 });
+  const staff = traffic.persons.filter(p => p.kind === 'housekeeping');
+  assert.equal(staff.length, 2);
+  const floors = new Set();
+  for (let i = 0; i < TICKS_PER_DAY; i++) {
+    tick(traffic);
+    for (const p of staff) if (p.state === 'idle' && p.floor !== 2) floors.add(p.floor);
+    if (i % 500 === 0) checkInvariants(traffic);
+  }
+  assert.deepEqual([...floors].sort(), [1, 3]);
+  assert.deepEqual(traffic.lastDay.visits, {});
+  assert.deepEqual(traffic.visitAvg, {});
+  assert.deepEqual(liveStats(traffic).venueFill, {});
+});

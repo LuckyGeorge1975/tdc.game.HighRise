@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, AMENITIES, venueKey, roomCenter, dayEvent, DAY_EVENTS,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -153,7 +153,7 @@ test('Restaurant und Hotel werden erst durch spätere Stadtziele frei und nennen
   assert.match(buildRoom(state, 'hotel', 3, 0), new RegExp(GOALS[2].title));
   assert.deepEqual(unlockedBy(1), ['Café']);
   assert.deepEqual(unlockedBy(2), ['Restaurant']);
-  assert.deepEqual(unlockedBy(3), ['Hotel']);
+  assert.deepEqual(unlockedBy(3), ['Hotel', 'Hausmeister']);
   state.milestone = 2;
   assert.equal(buildRoom(state, 'restaurant', 3, 0), '');
   assert.ok(buildRoom(state, 'hotel', 3, 6));
@@ -407,4 +407,26 @@ test('Das Kino ist das Belohnungsgebäude des vierten Stadtziels und zählt als 
   assert.deepEqual(unlockedBy(4), ['Kino']);
   assert.ok(AMENITIES.includes('cinema'));
   assert.ok(venueDemand(state) < 1);
+});
+
+test('Hotels brauchen Hausmeister: Ein Raum betreut vier Hotels, ohne Betreuung sinkt die Miete auf 60 %', () => {
+  const state = newGame();
+  state.cash = 1e9;
+  state.milestone = 4;
+  state.dayEvents = false;
+  state.floors = [[], [], [], [], [], [], []];
+  assert.equal(serviceCoverage(state), 1);
+  for (let floor = 1; floor <= 6; floor++) assert.equal(buildRoom(state, 'hotel', floor, 0), '');
+  assert.match(state.history[0].message + state.history[1].message, /Hausmeister/);
+  assert.equal(serviceCoverage(state), 0);
+  const bare = hourlyNet(state, 1, {});
+  assert.equal(buildRoom(state, 'housekeeping', 1, 6), '');
+  assert.equal(serviceCoverage(state), HOTELS_PER_HOUSEKEEPING / 6);
+  const one = hourlyNet(state, 1, {});
+  assert.equal(buildRoom(state, 'housekeeping', 2, 6), '');
+  assert.equal(serviceCoverage(state), 1);
+  const full = hourlyNet(state, 1, {});
+  const hotelRent = 6 * ROOM_TYPES.hotel.income * (0.55 + state.satisfaction / 200);
+  assert.ok(one > bare - 12 && full > one - 12);
+  assert.ok(Math.abs((full + 12) - (bare + hotelRent * (1 - HOTEL_MIN_SERVICE))) < 8, `${full} ${bare} ${hotelRent}`);
 });
