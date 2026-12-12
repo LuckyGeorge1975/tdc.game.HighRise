@@ -72,3 +72,10 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 - Zufall nur über `random(t)` in `traffic.js`, damit Tests mit festem Seed reproduzierbar bleiben.
 - Änderungen am Spielstandformat: `version` erhöhen oder in `loadGame` abwärtskompatibel validieren, ungültige Daten fallen auf `newGame()` zurück.
 - Nach Änderungen: `npm test`, `npm run build`, bei UI-Änderungen zusätzlich `npm run test:browser` und einmal im Browser ansehen.
+
+## Penthouse
+
+- `penthouse` (28000 €, 3 breit, 150 €/h, 3 Bewohner) ist das Luxus-Geldsenken-Gebäude: Belohnung von Stadtziel 4 (zusammen mit dem Kino), nur ab Etage 10 baubar (`minFloor`, Meldung in `roomProblem`).
+- Miete skaliert mit `penthouseFactor(satisfaction)`: 0,2 bei ≤ 65 % … 1,0 ab 85 % Zufriedenheit (`PENTHOUSE_FULL_SATISFACTION`).
+- Verkehr: Bewohnerart `penthouse` (Werktags 9–11 Uhr außer Haus, 16–19 Uhr zu Hause, 60 % Essen im Haus, Kino-Chance 0,4).
+- Sprite `room-penthouse.png` ist vorerst eine Kopie des Kino-Bildes (Codex: eigenes zeichnen) – in `game/graphics/linie-farbe/pack.js` eintragen.

@@ -36,7 +36,7 @@ const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1, cinema: 0, hotel: 0 }; 
 // Vorstellungen (Minuten seit Mitternacht, Dauer 2 h). Gäste kommen in den 15 Minuten davor und lösen so Besucherwellen aus.
 const SHOWS = { weekday: [18 * 60 + 30, 21 * 60], weekend: [13 * 60, 16 * 60, 18 * 60 + 30, 21 * 60] };
 export const cinemaShowMinutes = day => isWeekend(day) ? SHOWS.weekend : SHOWS.weekday;
-const CINEMA_CHANCE = { office: 0.18, flat: 0.25, condo: 0.25, hotel: 0.3 };
+const CINEMA_CHANCE = { office: 0.18, flat: 0.25, condo: 0.25, hotel: 0.3, penthouse: 0.4 };
 
 export function elapsedTrafficTicks(elapsedMs, speed, maxTicks = Infinity) {
   return Math.min(maxTicks, Math.max(0, elapsedMs) * speed * TICKS_PER_HOUR / REAL_MS_PER_GAME_HOUR);
@@ -219,7 +219,7 @@ export function syncPopulation(t, game, place = false) {
 function createPerson(t, room, slot, place) {
   const homeX = roomCenter(room);
   const newHotelGuest = room.type === 'hotel' && !place;
-  const resident = room.type === 'flat' || room.type === 'condo' || (room.type === 'hotel' && place);
+  const resident = room.type === 'flat' || room.type === 'condo' || room.type === 'penthouse' || (room.type === 'hotel' && place);
   const p = {
     id: t.nextId++, kind: room.type, slot, roomFloor: room.floor, roomStart: room.start, homeX,
     state: resident ? 'idle' : 'away', floor: resident ? room.floor : 0, x: resident ? homeX : ENTRANCE_X,
@@ -290,6 +290,12 @@ function buildPlan(t, p) {
       add(1020, 1190, home);                          // 17:00–19:50
     }
     if (random(t) < (weekend ? 0.5 : 0.35)) trip(1230, 1290, 30, 90);   // Abendausflug
+  } else if (p.kind === 'penthouse') {
+    if (!weekend) {
+      add(540, 660, out);                             // Termine in der Stadt 9:00–11:00
+      add(960, 1140, home);                           // zurück 16:00–19:00
+    }
+    if (random(t) < 0.6) trip(weekend ? 720 : 1170, weekend ? 810 : 1260, 60, 120);   // Essen im Haus
   } else if (p.kind === 'hotel') {
     add(420, 630, out);                               // Abreise 7:00–10:30
     add(840, 1080, home);                             // Anreise 14:00–18:00

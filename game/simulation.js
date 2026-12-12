@@ -39,10 +39,14 @@ export const ROOM_TYPES = {
   condo: { name: 'Eigentumswohnung', width: 3, cost: 6000, income: 0, soldIncome: 12, sale: 20000, people: 5, icon: 'condo', tag: 'Verkauf', available: 2 },
   security: { name: 'Sicherheit', width: 2, cost: 5000, income: 0, upkeep: 8, people: 2, icon: 'security', tag: 'Service', available: 4 },
   housekeeping: { name: 'Hausmeister', width: 2, cost: 4000, income: 0, upkeep: 6, people: 2, icon: 'housekeeping', tag: 'Service', available: 4 },
+  penthouse: { name: 'Penthouse', width: 3, cost: 28000, income: 150, people: 3, icon: 'penthouse', tag: 'Luxus', available: 5, minFloor: 10 },
   cinema: { name: 'Kino', width: 4, cost: 14000, income: 90, people: 4, icon: 'cinema', tag: 'Kultur', available: 5, visitors: 60 },
 };
 // Besuche pro Tag und Person aus diesen Räumen bei Läden, Cafés und Restaurants (Mittag, Abend).
-export const VISIT_RATE = { office: 0.8, flat: 0.35, condo: 0.35, hotel: 0.5 };
+export const VISIT_RATE = { office: 0.8, flat: 0.35, condo: 0.35, hotel: 0.5, penthouse: 1.2 };
+// Penthäuser zahlen nur bei bestem Ruf voll: ab dieser Zufriedenheit die volle Miete, darunter weniger (mindestens 20 %).
+export const PENTHOUSE_FULL_SATISFACTION = 85;
+export const penthouseFactor = satisfaction => Math.min(1, Math.max(0.2, (satisfaction - 60) / (PENTHOUSE_FULL_SATISFACTION - 60)));
 // Eigentumswohnungen werden nach einer Wartezeit verkauft (einmalig), der Preis sinkt mit jedem Verkauf (Marktsättigung).
 export const CONDO_SALE_HOURS = 30;
 export const CONDO_MIN_SATISFACTION = 72;
@@ -129,6 +133,7 @@ export function roomProblem(state, type, floor, column) {
   if (!Object.hasOwn(ROOM_TYPES, type) || !Number.isInteger(column) || !Number.isInteger(floor)) return 'Wähle einen gültigen Bauplatz.';
   const room = ROOM_TYPES[type];
   if (state.milestone + 1 < room.available) return `Schließe zuerst das Stadtziel „${GOALS[room.available - 2].title}“ ab.`;
+  if (room.minFloor && floor < room.minFloor) return `${room.name}s gibt es erst ab Etage ${room.minFloor}.`;
   if (floor < 0 && !BASEMENT_TYPES.includes(type)) return 'Im Untergeschoss sind Handel, Gastronomie, Kino und Service möglich.';
   const problem = placementProblem(state, room.width, floor, column);
   if (problem) return problem;
@@ -323,7 +328,8 @@ export function roomEconomy(state, reliability = 1, venueFill) {
     const info = ROOM_TYPES[room.type];
     const measured = info.visitors ? venueFill?.[venueKey(floor, room)] : undefined;
     const rawRent = (room.soldAt === undefined ? info.income : info.soldIncome ?? info.income) *
-      (event?.factor[room.type] ?? 1) * (room.type === 'hotel' ? hotelService : 1) *
+      (event?.factor[room.type] ?? 1) * (room.type === 'penthouse' ? penthouseFactor(state.satisfaction) : 1) *
+      (room.type === 'hotel' ? hotelService : 1) *
       (info.visitors ? measured ?? demand : 1);
     const upkeep = info.upkeep ?? 0;
     return { floor, room, rawRent, upkeep, net: rawRent * reliability * reputation - upkeep,

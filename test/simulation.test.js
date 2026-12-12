@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -405,7 +405,7 @@ test('Das Kino ist das Belohnungsgebäude des vierten Stadtziels und zählt als 
   assert.match(buildRoom(state, 'cinema', 1, 0), /Stadtziel/);
   state.milestone = 4;
   assert.equal(buildRoom(state, 'cinema', 1, 0), '');
-  assert.deepEqual(unlockedBy(4), ['Kino']);
+  assert.deepEqual([...unlockedBy(4)].sort(), ['Kino', 'Penthouse']);
   assert.ok(AMENITIES.includes('cinema'));
   assert.ok(venueDemand(state) < 1);
 });
@@ -578,4 +578,28 @@ test('Raumbeiträge inklusive Untergeschoss erklären das laufende Turmergebnis'
   const structural = (state.floors.length + 1) * 3 + state.lift * 4;
   assert.equal(Math.round(rooms.reduce((sum, row) => sum + row.net, 0)) - structural,
     hourlyNet(state, .9, { '-1:6.5': .5 }));
+});
+
+test('Penthäuser gibt es erst in großer Höhe und sie zahlen nur bei bestem Ruf voll', () => {
+  const state = newGame();
+  state.cash = 1e6;
+  state.milestone = 4;
+  state.dayEvents = false;
+  while (state.floors.length < 12) buildFloor(state);
+  assert.match(buildRoom(state, 'penthouse', 9, 0), /ab Etage 10/);
+  assert.equal(buildRoom(state, 'penthouse', 10, 0), '');
+  assert.equal(penthouseFactor(PENTHOUSE_FULL_SATISFACTION), 1);
+  assert.equal(penthouseFactor(100), 1);
+  assert.equal(penthouseFactor(30), 0.2);
+  assert.ok(penthouseFactor(72) > 0.2 && penthouseFactor(72) < 1);
+  state.satisfaction = 95;
+  const happy = hourlyNet(state, 1, {});
+  state.satisfaction = 65;
+  const unhappy = hourlyNet(state, 1, {});
+  const rentGap = ROOM_TYPES.penthouse.income * (1 - penthouseFactor(65));
+  assert.ok(happy - unhappy > rentGap * 0.5, `${happy} ${unhappy}`);
+  const stateEarly = newGame();
+  stateEarly.milestone = 3;
+  stateEarly.cash = 1e6;
+  assert.match(buildRoom(stateEarly, 'penthouse', 1, 0), /Stadtziel/);
 });

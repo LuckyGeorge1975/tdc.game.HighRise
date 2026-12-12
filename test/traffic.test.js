@@ -828,3 +828,24 @@ test('Besuchsmessung unterscheidet einen vollständigen Nulltag und Neubau auf d
   syncPopulation(traffic, game);
   assert.deepEqual(venueMeasurement(traffic, 2, room), { today: null, yesterday: null });
 });
+
+test('Penthaus-Bewohner essen im Haus und gehen ins Kino', () => {
+  const game = newGame();
+  game.cash = 1e9;
+  game.milestone = 5;
+  game.floors = Array.from({ length: 12 }, () => []);
+  buildRoom(game, 'penthouse', 11, 0);
+  buildRoom(game, 'restaurant', 2, 0);
+  buildRoom(game, 'cinema', 3, 0);
+  const traffic = createTraffic(game, { seed: 7, cars: 2 });
+  const guests = traffic.persons.filter(p => p.kind === 'penthouse');
+  assert.equal(guests.length, 3);
+  assert.ok(guests.every(p => p.state === 'idle' && p.floor === 11));
+  const reached = new Set();
+  for (let i = 0; i < 4 * TICKS_PER_DAY; i++) {
+    tick(traffic);
+    for (const p of guests) if (p.state === 'idle') reached.add(p.floor);
+    if (i % 500 === 0) checkInvariants(traffic);
+  }
+  assert.ok(reached.has(2) || reached.has(3), [...reached].join());
+});
