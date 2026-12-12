@@ -79,3 +79,9 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 - Miete skaliert mit `penthouseFactor(satisfaction)`: 0,2 bei ≤ 65 % … 1,0 ab 85 % Zufriedenheit (`PENTHOUSE_FULL_SATISFACTION`).
 - Verkehr: Bewohnerart `penthouse` (Werktags 9–11 Uhr außer Haus, 16–19 Uhr zu Hause, 60 % Essen im Haus, Kino-Chance 0,4).
 - Sprite `room-penthouse.png` ist vorerst eine Kopie des Kino-Bildes (Codex: eigenes zeichnen) – in `game/graphics/linie-farbe/pack.js` eintragen.
+
+## Sterne-Wertung
+
+- `starRating(state)` (0–5) aus `STAR_LEVELS` (Etagen, Belegung, Zufriedenheit); jeder Stern gibt +4 % auf positive Stundenerträge (`starBonus`, angewandt in `advanceHour`).
+- `state.stars` merkt den höchsten erreichten Wert (nur für das Ereignis „Dein Turm hat jetzt N Sterne“); optionales Feld, wird in `loadGame` normalisiert.
+- HUD: Kennzahl „Sterne“ (`#stars`) in `index.html`/`app.js`. Codex darf das Styling anpassen.
