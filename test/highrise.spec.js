@@ -2,6 +2,59 @@ import { test, expect } from '@playwright/test';
 import { ROOM_TYPES, GOALS, buildRoom, dayEvent, newGame } from '../game/simulation.js';
 import { createTraffic, tick, TICKS_PER_HOUR, TICKS_PER_MINUTE } from '../game/traffic.js';
 
+test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy sichtbar', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    const game = {
+      ...newGame(), hour: 45, speed: 0, satisfaction: 66, condoSales: 1, milestone: 3,
+      floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }, { type: 'cafe', start: 10 }],
+        [{ type: 'condo', start: 0, since: 27 }, { type: 'condo', start: 6, since: 8, soldAt: 38 },
+          { type: 'security', start: 10 }], [], [], [], [], []],
+    };
+    await page.addInitScript(saved => localStorage.setItem('highrise.save.v1', saved), JSON.stringify(game));
+    const artwork = ['office', 'flat', 'cafe'].map(type => page.waitForResponse(
+      response => response.url().endsWith(`/room-${type}.png`) && response.ok(),
+    ));
+    await page.goto('./');
+    await Promise.all(artwork);
+    await expect(page.locator('.room.office .interior')).toHaveCSS('background-image', /room-office\.png/);
+    await expect(page.locator('.room.flat .interior')).toHaveCSS('background-image', /room-flat\.png/);
+    await expect(page.locator('.room.cafe .interior')).toHaveCSS('background-image', /room-cafe\.png/);
+
+    await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
+    await expect(page.getByRole('button', { name: /^Eigentumswohnung / })).toContainText('18.500 €');
+    await expect(page.getByRole('button', { name: /^Sicherheit / })).toContainText('aktuell 86 % abgedeckt');
+    await page.getByRole('button', { name: 'Baumenü schließen' }).tap();
+
+    const close = () => page.getByRole('button', { name: 'Raumdetails schließen' }).tap();
+    await page.getByRole('button', { name: 'Etage 2, Feld 1, Eigentumswohnung' }).tap();
+    await expect(page.locator('#room-sale')).toHaveText('18.500 €');
+    await expect(page.locator('#room-sale-hint')).toContainText('noch 12 h');
+    await expect(page.locator('#room-sale-hint')).toContainText('mind. 72 % Zufriedenheit');
+    await close();
+    const sold = page.getByRole('button', { name: 'Etage 2, Feld 7, Eigentumswohnung' });
+    await sold.tap();
+    await expect(page.locator('#room-sale')).toHaveText('Verkauft');
+    await expect(page.locator('#room-rent')).toHaveText('8 €/h');
+    await expect(page.locator('#room-sale-hint')).toContainText('Keine Gutschrift');
+    await close();
+    await page.getByRole('button', { name: 'Etage 2, Feld 11, Sicherheit' }).tap();
+    await expect(page.locator('#room-rent')).toHaveText('8 €/h');
+    await expect(page.locator('#room-service-label')).toHaveText('Einbruchschutz im Turm');
+    await expect(page.locator('#room-service')).toHaveText('86 % abgedeckt');
+    await close();
+    await page.locator('#demolish').tap();
+    await sold.tap();
+    await expect(page.getByRole('status')).toContainText('ohne Gutschrift abgerissen');
+    await page.locator('#undo-demolition').tap();
+    await sold.tap();
+    await expect(page.locator('#room-sale')).toHaveText('Verkauft');
+  } finally {
+    await context.close();
+  }
+});
+
 test('Figurengalerie zeigt dreißig Profile und respektiert reduzierte Bewegung', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const atlas = page.waitForResponse(response => response.url().endsWith('/residents.png'));
@@ -128,10 +181,11 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     }
     const rooms = page.getByRole('group', { name: 'Räume' });
     await expect(rooms).toHaveAccessibleDescription(/Basismiete pro Spielstunde/);
-    for (const { name, people, income, upkeep } of Object.values(ROOM_TYPES)) {
+    for (const { name, people, income, upkeep, soldIncome } of Object.values(ROOM_TYPES)) {
       const card = rooms.getByRole('button', { name: new RegExp(`^${name} `) });
       const stats = card.locator('.room-stats');
-      await expect(stats).toHaveText(`${people} Pers. · ${upkeep ? `−${upkeep}` : income} €/h`);
+      const hourly = soldIncome ? `${soldIncome} €/h nach Verkauf` : `${upkeep ? `−${upkeep}` : income} €/h`;
+      await expect(stats).toHaveText(`${people} Pers. · ${hourly}`);
       expect(await stats.evaluate(row => row.scrollWidth <= row.clientWidth)).toBe(true);
     }
 

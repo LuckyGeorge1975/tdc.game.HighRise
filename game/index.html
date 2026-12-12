@@ -93,7 +93,7 @@
             <button type="button" id="floor-build" class="tool"><span class="tool-icon utility" data-icon="layers"></span><span class="tool-copy"><strong>Stockwerk</strong><small>Über dem Dach</small></span><b id="floor-price"></b></button>
             <button type="button" id="lift-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Aufzug</strong><small id="lift-label"></small></span><b id="lift-price"></b></button>
             <button type="button" id="express-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Schnellaufzug</strong><small id="express-label"></small></span><b id="express-price"></b></button>
-            <button type="button" id="demolish" class="tool" aria-pressed="false"><span class="tool-icon utility" data-icon="close"></span><span class="tool-copy"><strong>Abriss</strong><small>50 % Gutschrift</small></span></button>
+            <button type="button" id="demolish" class="tool" aria-pressed="false"><span class="tool-icon utility" data-icon="close"></span><span class="tool-copy"><strong>Abriss</strong><small>Bis zu 50 % Gutschrift</small></span></button>
           </div>
         </section>
       </div>
@@ -141,7 +141,8 @@
       <div id="room-forecast-row" hidden><dt>Miete vor Abzügen<small id="room-rent-source"></small></dt><dd id="room-forecast"></dd></div>
       <div id="room-visits-row" hidden><dt>Besuche</dt><dd id="room-visits"></dd></div>
       <div id="room-cinema-row" hidden><dt>Nächste Vorstellung</dt><dd id="room-cinema"></dd></div>
-      <div id="room-service-row" hidden><dt>Hotelbetreuung</dt><dd id="room-service"></dd></div>
+      <div id="room-service-row" hidden><dt id="room-service-label"></dt><dd id="room-service"></dd></div>
+      <div id="room-sale-row" hidden><dt>Verkauf<small id="room-sale-hint"></small></dt><dd id="room-sale"></dd></div>
     </dl>
     <p id="room-warning" hidden></p>
   </dialog>

@@ -28,6 +28,7 @@ export const VISIT_RATE = { office: 0.8, flat: 0.35, condo: 0.35, hotel: 0.5 };
 // Eigentumswohnungen werden nach einer Wartezeit verkauft (einmalig), der Preis sinkt mit jedem Verkauf (Marktsättigung).
 export const CONDO_SALE_HOURS = 30;
 export const CONDO_MIN_SATISFACTION = 72;
+export const CONDO_MIN_RELIABILITY = 0.9;
 export const CONDO_PRICE_DROP = 1500;
 export const CONDO_MIN_PRICE = 4000;
 export const condoPrice = state => Math.max(CONDO_MIN_PRICE, ROOM_TYPES.condo.sale - CONDO_PRICE_DROP * state.condoSales);
@@ -275,7 +276,7 @@ export function hourlyNet(state, reliability = 1, venueFill) {
 
 // Verkauft Eigentumswohnungen, die lange genug fertig sind, solange der Turm einen guten Ruf hat.
 function sellCondos(state, reliability) {
-  if (state.satisfaction < CONDO_MIN_SATISFACTION || reliability < 0.9) return;
+  if (state.satisfaction < CONDO_MIN_SATISFACTION || reliability < CONDO_MIN_RELIABILITY) return;
   state.floors.forEach((floor, level) => {
     for (const room of floor) {
       if (room.type !== 'condo' || room.soldAt !== undefined || state.hour - (room.since ?? state.hour) < CONDO_SALE_HOURS) continue;

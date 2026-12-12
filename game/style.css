@@ -238,11 +238,16 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .housekeeping { --room-light: #7fb8aa; --room-dark: #3f6b60; }
 .cinema { --room-light: #8e6fc2; --room-dark: #4a3570; }
 .interior i { position: relative; height: 11px; width: 20%; background: #355769; border-top: 3px solid #cee4e6; box-shadow: 2px 2px #202d36; }
-.office .interior i::before { content: ''; position: absolute; width: 70%; height: 9px; bottom: 100%; left: 15%; background: #244467; border: 1px solid #a9ccd9; }
-.flat .interior i { width: 29%; background: #6b8375; border-top-color: #d1d1a6; border-radius: 3px 3px 0 0; }
-.flat .interior i:first-child { width: 10%; height: 19px; background: #785043; border-color: #f9df97; }
+.room.office { --room-art: url('./room-office.png'); }
+.room.flat { --room-art: url('./room-flat.png'); }
+.room.cafe { --room-art: url('./room-cafe.png'); }
+.room:is(.office, .flat, .cafe) .interior {
+  background: var(--room-art) left bottom / min(100%, 116px) 100% no-repeat,
+    linear-gradient(#fae7d2 94%, #4c4540 94% 95%, #fae7d2 95%);
+}
+.room:is(.office, .flat, .cafe) .interior i { display: none; }
+.room:is(.office, .flat, .cafe) > span { top: 3px; bottom: auto; }
 .shop .interior i { width: 24%; height: 18px; border-top-color: #ffdfa2; background: repeating-linear-gradient(0deg, #875f5d 0 4px, #c69779 4px 6px); }
-.cafe .interior i { border-top-color: #e5b29f; background: #704e65; }
 .restaurant .interior i { width: 22%; height: 11px; border-top-color: #ffd7b0; background: #f0e2cf; border-radius: 6px 6px 0 0; }
 .condo .interior i { width: 29%; background: #8a7b52; border-top-color: #f5e6b5; border-radius: 3px 3px 0 0; }
 .condo .interior i:first-child { width: 10%; height: 19px; background: #6e4d3a; border-color: #ffe9a8; }
