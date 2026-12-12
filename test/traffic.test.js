@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend } from '../game/simulation.js';
+import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend, isExpressStop } from '../game/simulation.js';
 import {
   TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
   queueOnFloor, restoreTraffic, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
@@ -403,4 +403,64 @@ test('Samstags arbeiten fast keine Büropersonen, Bewohner sind tagsüber unterw
 test('Wochentage zählen ab Montag', () => {
   assert.deepEqual([0, 1, 4, 5, 6, 7].map(day => WEEKDAYS[weekdayOf(day)]), ['Mo', 'Di', 'Fr', 'Sa', 'So', 'Mo']);
   assert.ok(isWeekend(5) && isWeekend(6) && !isWeekend(4) && !isWeekend(7));
+});
+
+test('Der Schnellaufzug hält nur in Sky-Lobbys, nimmt nur passende Fahrgäste mit und ermöglicht Umstiege', () => {
+  const game = tower(13);
+  game.express = 1;
+  const traffic = createTraffic(game, { seed: 2, cars: 1, express: 1, serviceChance: 0 });
+  const express = traffic.cars.find(car => car.express);
+  assert.equal(traffic.cars.length, 2);
+  let transfers = 0;
+  for (let i = 0; i < 2 * TICKS_PER_DAY; i++) {
+    tick(traffic);
+    if (i % 7 === 0) checkInvariants(traffic);
+    if (express.phase === 'doors') assert.ok(isExpressStop(express.floor), `Halt in Etage ${express.floor}`);
+    for (const id of express.load) {
+      const p = traffic.persons.find(person => person.id === id);
+      assert.ok(isExpressStop(p.via ?? p.leg.floor), 'Fahrgast will zu einer Sky-Lobby');
+      if (p.via !== null) transfers++;
+    }
+  }
+  assert.ok(transfers > 0, 'es gab Umsteiger in Sky-Lobbys');
+});
+
+test('Ein Schnellaufzug entlastet hohe Türme stärker als gar keiner', () => {
+  const measure = express => {
+    const traffic = createTraffic(tower(16), { seed: 2, cars: 1, express, serviceChance: 0 });
+    runTicks(traffic, TICKS_PER_DAY - 1);
+    return summary(traffic);
+  };
+  const without = measure(0);
+  const withExpress = measure(1);
+  assert.ok(withExpress.giveUps < without.giveUps, `${withExpress.giveUps} vs ${without.giveUps}`);
+});
+
+test('Wartung trifft nie den Schnellaufzug, und mit nur einer normalen Kabine gibt es keine', () => {
+  const traffic = createTraffic(tower(9), { seed: 1, cars: 1, express: 1, serviceChance: 1 });
+  runTicks(traffic, 4 * TICKS_PER_DAY);
+  assert.ok(traffic.cars.every(car => !car.service));
+  const more = createTraffic(tower(9), { seed: 1, cars: 2, express: 1, serviceChance: 1 });
+  runTicks(more, 4 * TICKS_PER_DAY);
+  assert.ok(more.events.some(event => event.type === 'service'));
+  assert.ok(more.cars.filter(car => car.express).every(car => !car.service));
+});
+
+test('Schnellaufzug und Umsteiger überstehen Speichern und Laden, falsche Kabinenzahl wird abgelehnt', () => {
+  const game = tower(13);
+  game.express = 1;
+  const traffic = createTraffic(game, { seed: 2, cars: 1, express: 1, serviceChance: 0 });
+  runTicks(traffic, at(8));
+  game.hour = Math.floor(traffic.tick / TICKS_PER_HOUR);
+  const saved = JSON.parse(JSON.stringify(traffic));
+  const restored = restoreTraffic(game, saved);
+  assert.ok(restored);
+  assert.equal(restored.cars.filter(car => car.express).length, 1);
+  runTicks(restored, at(1));
+  game.express = 0;
+  assert.equal(restoreTraffic(game, JSON.parse(JSON.stringify(traffic))), null);
+  game.express = 1;
+  const broken = JSON.parse(JSON.stringify(traffic));
+  broken.cars[1].step = 9;
+  assert.equal(restoreTraffic(game, broken), null);
 });

@@ -4,6 +4,11 @@ export const MAX_FLOORS = 16;
 export const FLOOR_COST = 6000;
 export const LIFT_COST = 9000;
 export const MAX_LIFT = 3;
+export const EXPRESS_COST = 15000;
+export const EXPRESS_MIN_FLOORS = 8;
+// Der Schnellaufzug hält nur im Erdgeschoss und in jeder vierten Etage (Sky-Lobbys).
+export const EXPRESS_EVERY = 4;
+export const isExpressStop = floor => floor % EXPRESS_EVERY === 0;
 export const ROOM_TYPES = {
   office: { name: 'Büro', width: 3, cost: 4500, income: 24, people: 8, icon: 'office', tag: 'Arbeit', available: 1 },
   flat: { name: 'Wohnung', width: 3, cost: 3800, income: 19, people: 5, icon: 'flat', tag: 'Wohnen', available: 1 },
@@ -51,7 +56,7 @@ export function unlockedBy(milestone) {
 
 export function newGame() {
   return {
-    version: 1, cash: 42000, hour: 8, satisfaction: 76, lift: 1, queue: 0,
+    version: 1, cash: 42000, hour: 8, satisfaction: 76, lift: 1, express: 0, queue: 0,
     milestone: 0, speed: 1, strikes: {},
     floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }],
       [{ type: 'office', start: 6 }]],
@@ -157,6 +162,16 @@ export function upgradeLift(state) {
   return '';
 }
 
+export function upgradeExpress(state) {
+  if (state.express) return 'Der Schnellaufzug ist bereits gebaut.';
+  if (state.floors.length < EXPRESS_MIN_FLOORS) return `Der Schnellaufzug lohnt sich erst ab ${EXPRESS_MIN_FLOORS} Stockwerken.`;
+  if (state.cash < EXPRESS_COST) return 'Das Baubudget reicht nicht aus.';
+  state.cash -= EXPRESS_COST;
+  state.express = 1;
+  appendEvent(state, 'Schnellaufzug gebaut: Er hält nur im Erdgeschoss und in jeder vierten Etage.');
+  return '';
+}
+
 export function liftCapacity(state) {
   return [0, 22, 65, 165][state.lift];
 }
@@ -166,7 +181,7 @@ export function hourlyNet(state, reliability = 1) {
   const rent = state.floors.flat().reduce((total, room) =>
     total + ROOM_TYPES[room.type].income * (ROOM_TYPES[room.type].visitors ? demand : 1), 0);
   return Math.round(rent * reliability * (0.55 + state.satisfaction / 200)) -
-    (state.floors.length * 3 + state.lift * 4);
+    (state.floors.length * 3 + state.lift * 4 + state.express * 6);
 }
 
 // live (optional): { waiting, meanPeak, reliability } aus der Verkehrssimulation (traffic.js).
@@ -207,6 +222,7 @@ export function loadGame(raw) {
         !Array.isArray(saved.floors[0]) || saved.floors[0].length ||
         !Number.isSafeInteger(saved.cash) || !Number.isSafeInteger(saved.hour) || saved.hour < 0 ||
         !Number.isInteger(saved.lift) || saved.lift < 1 || saved.lift > MAX_LIFT ||
+        (saved.express !== undefined && saved.express !== 0 && saved.express !== 1) ||
         !Number.isInteger(saved.milestone) || saved.milestone < 0 || saved.milestone > GOALS.length ||
         !Number.isInteger(saved.satisfaction) || saved.satisfaction < 0 || saved.satisfaction > 100 ||
         !Number.isInteger(saved.queue) || saved.queue < 0 || ![0, 1, 3].includes(saved.speed)) return newGame();
@@ -223,6 +239,7 @@ export function loadGame(raw) {
         }
       }
     }
+    saved.express ??= 0;
     const strikes = saved.strikes;
     saved.strikes = strikes && typeof strikes === 'object' && !Array.isArray(strikes) &&
       Object.entries(strikes).every(([key, count]) => /^\d+:\d+$/.test(key) && Number.isInteger(count) && count >= 1 && count <= 9) ?
