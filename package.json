@@ -10,6 +10,7 @@
     "start": "node scripts/serve.js",
     "build": "node scripts/build.js",
     "test": "node --test test/simulation.test.js test/traffic.test.js test/settings.test.js",
+    "early": "node scripts/early-game.js",
     "traffic": "node scripts/traffic-sim.js",
     "test:browser": "playwright test",
     "verify": "npm test && npm run build && npm run test:browser"

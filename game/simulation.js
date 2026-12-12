@@ -12,16 +12,16 @@ export const EXPRESS_MIN_FLOORS = 8;
 export const EXPRESS_EVERY = 4;
 export const isExpressStop = floor => floor % EXPRESS_EVERY === 0;
 export const ROOM_TYPES = {
-  office: { name: 'Büro', width: 3, cost: 4500, income: 24, people: 8, icon: 'office', tag: 'Arbeit', available: 1 },
-  flat: { name: 'Wohnung', width: 3, cost: 3800, income: 19, people: 5, icon: 'flat', tag: 'Wohnen', available: 1 },
-  shop: { name: 'Laden', width: 2, cost: 2800, income: 17, people: 3, icon: 'shop', tag: 'Handel', available: 1, visitors: 12 },
-  cafe: { name: 'Café', width: 2, cost: 5200, income: 30, people: 4, icon: 'cafe', tag: 'Freizeit', available: 2, visitors: 16 },
-  restaurant: { name: 'Restaurant', width: 3, cost: 9000, income: 46, people: 5, icon: 'restaurant', tag: 'Gastro', available: 3, visitors: 24 },
-  hotel: { name: 'Hotel', width: 3, cost: 10800, income: 30, people: 6, icon: 'hotel', tag: 'Gäste', available: 4 },
-  condo: { name: 'Eigentumswohnung', width: 3, cost: 6000, income: 0, soldIncome: 8, sale: 20000, people: 5, icon: 'condo', tag: 'Verkauf', available: 2 },
+  office: { name: 'Büro', width: 3, cost: 4500, income: 36, people: 8, icon: 'office', tag: 'Arbeit', available: 1 },
+  flat: { name: 'Wohnung', width: 3, cost: 3800, income: 28, people: 5, icon: 'flat', tag: 'Wohnen', available: 1 },
+  shop: { name: 'Laden', width: 2, cost: 2800, income: 26, people: 3, icon: 'shop', tag: 'Handel', available: 1, visitors: 12 },
+  cafe: { name: 'Café', width: 2, cost: 5200, income: 45, people: 4, icon: 'cafe', tag: 'Freizeit', available: 2, visitors: 16 },
+  restaurant: { name: 'Restaurant', width: 3, cost: 9000, income: 69, people: 5, icon: 'restaurant', tag: 'Gastro', available: 3, visitors: 24 },
+  hotel: { name: 'Hotel', width: 3, cost: 10800, income: 45, people: 6, icon: 'hotel', tag: 'Gäste', available: 4 },
+  condo: { name: 'Eigentumswohnung', width: 3, cost: 6000, income: 0, soldIncome: 12, sale: 20000, people: 5, icon: 'condo', tag: 'Verkauf', available: 2 },
   security: { name: 'Sicherheit', width: 2, cost: 5000, income: 0, upkeep: 8, people: 2, icon: 'security', tag: 'Service', available: 4 },
   housekeeping: { name: 'Hausmeister', width: 2, cost: 4000, income: 0, upkeep: 6, people: 2, icon: 'housekeeping', tag: 'Service', available: 4 },
-  cinema: { name: 'Kino', width: 4, cost: 14000, income: 60, people: 4, icon: 'cinema', tag: 'Kultur', available: 5, visitors: 60 },
+  cinema: { name: 'Kino', width: 4, cost: 14000, income: 90, people: 4, icon: 'cinema', tag: 'Kultur', available: 5, visitors: 60 },
 };
 // Besuche pro Tag und Person aus diesen Räumen bei Läden, Cafés und Restaurants (Mittag, Abend).
 export const VISIT_RATE = { office: 0.8, flat: 0.35, condo: 0.35, hotel: 0.5 };

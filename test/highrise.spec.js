@@ -36,7 +36,7 @@ test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy 
     const sold = page.getByRole('button', { name: 'Etage 2, Feld 7, Eigentumswohnung' });
     await sold.tap();
     await expect(page.locator('#room-sale')).toHaveText('Verkauft');
-    await expect(page.locator('#room-rent')).toHaveText('8 €/h');
+    await expect(page.locator('#room-rent')).toHaveText('12 €/h');
     await expect(page.locator('#room-sale-hint')).toContainText('Keine Gutschrift');
     await close();
     await page.getByRole('button', { name: 'Etage 2, Feld 11, Sicherheit' }).tap();
@@ -309,8 +309,8 @@ test('Raumdetails sind per Touch erreichbar und erhalten das gewählte Bauwerkze
     const details = page.getByRole('dialog', { name: 'Laden · Etage 2' });
     await expect(details).toBeVisible();
     await expect(details.locator('#room-people')).toHaveText('3 Pers.');
-    await expect(details.locator('#room-rent')).toHaveText('17 €/h');
-    await expect(details.locator('#room-forecast')).toHaveText('17 €/h');
+    await expect(details.locator('#room-rent')).toHaveText('26 €/h');
+    await expect(details.locator('#room-forecast')).toHaveText('26 €/h');
     await expect(details.locator('#room-warning')).toContainText('2 von 3 Verwarnungen');
     await expect(details.locator('#room-visits')).toHaveText('0 heute · 0 gestern');
     await details.getByRole('button', { name: 'Raumdetails schließen' }).tap();
