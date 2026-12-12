@@ -76,6 +76,7 @@ const peopleLayer = document.createElement('div');
 peopleLayer.className = 'people';
 peopleLayer.setAttribute('aria-hidden', 'true');
 const dots = new Map();
+let nextCondo = null;
 
 function startTraffic() {
   traffic = restoreTraffic(state, state.traffic) ??
@@ -232,9 +233,11 @@ function updateHud() {
   const multiplier = incomeMultiplier(settings);
   const rawNet = hourlyNet(state, live.reliability, live.venueFill);
   const net = rawNet > 0 ? Math.round(rawNet * multiplier) : rawNet;
-  const debugNote = multiplier === 1 ? '' : ` · Debug ×${String(multiplier).replace('.', ',')}`;
-  byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto${debugNote}`;
+  byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto`;
   byId('hourly-net').classList.toggle('warning', net < 0);
+  const debug = byId('debug-indicator');
+  debug.hidden = multiplier === 1;
+  debug.textContent = multiplier === 1 ? '' : `Debug ×${numbers.format(multiplier)}`;
   byId('population').textContent = `${numbers.format(people)} Pers.`;
   byId('satisfaction').textContent = `${state.satisfaction} %`;
   byId('floor-count').textContent = state.floors.length;
@@ -250,7 +253,7 @@ function updateHud() {
   ].map(([label, current, target, suffix]) =>
     `<div class="goal-step"><div><span>${label}</span><b>${current}${suffix} / ${target}${suffix}</b></div><progress aria-label="${label}" max="${target}" value="${Math.min(current, target)}"></progress></div>`).join('') :
     '<p>Alle Stadtziele erfüllt. Du kannst deinen Turm weiter ausbauen.</p>';
-  byId('goal-reward').textContent = goal ? `+ ${money(goal.reward)} Bauprämie` : '';
+  byId('goal-reward').textContent = goal ? `+ ${money(Math.round(goal.reward * multiplier))} Bauprämie` : '';
   byId('goal-reward').hidden = !goal;
   const missingFloors = goal ? Math.max(0, goal.floors - state.floors.length) : 0;
   const missingPeople = goal ? Math.max(0, goal.population - people) : 0;
@@ -275,7 +278,61 @@ function updateHud() {
     entry.append(time, document.createTextNode(event.message));
     return entry;
   }));
+  updateBuildingServices();
 }
+
+function updateBuildingServices() {
+  const condoUnlocked = state.milestone + 1 >= ROOM_TYPES.condo.available;
+  const securityUnlocked = state.milestone + 1 >= ROOM_TYPES.security.available;
+  byId('building-services').hidden = !condoUnlocked && !securityUnlocked;
+  byId('condo-summary').hidden = !condoUnlocked;
+  byId('security-summary').hidden = !securityUnlocked;
+
+  nextCondo = null;
+  if (condoUnlocked) {
+    let open = 0;
+    let sold = 0;
+    state.floors.forEach((rooms, floor) => {
+      for (const room of rooms) {
+        if (room.type !== 'condo') continue;
+        if (room.soldAt !== undefined) sold++;
+        else {
+          open++;
+          const since = room.since ?? state.hour;
+          if (!nextCondo || since < nextCondo.since) nextCondo = { floor, column: room.start, since };
+        }
+      }
+    });
+    byId('condo-count').textContent = `${open} offen · ${sold} verkauft`;
+    byId('condo-inspect').hidden = !nextCondo;
+  }
+
+  if (securityUnlocked) {
+    const coverage = securityCoverage(state);
+    const active = state.dayEvents !== false;
+    const missing = Math.round((state.floors.length - 1) * (1 - coverage));
+    const stations = Math.ceil(missing / SECURITY_FLOORS);
+    byId('security-coverage').textContent = active ? `${Math.round(coverage * 100)} %` : 'Aus';
+    byId('security-note').textContent = !active ? 'Einbruchsereignisse sind deaktiviert.' :
+      stations === 0 ? 'Der Turm ist vollständig geschützt.' :
+      stations === 1 ? 'Für vollen Schutz fehlt eine Sicherheitszentrale.' :
+      `Für vollen Schutz fehlen ${stations} Sicherheitszentralen.`;
+    byId('security-plan').hidden = !active || stations === 0;
+  }
+}
+
+byId('security-plan').addEventListener('click', () => {
+  selectTool('security');
+  viewport.scrollIntoView({ block: 'nearest' });
+  viewport.focus({ preventScroll: true });
+});
+byId('condo-inspect').addEventListener('click', () => {
+  if (!nextCondo) return;
+  jumpToFloor(nextCondo.floor);
+  setFocus(nextCondo.floor, nextCondo.column);
+  updateRoomDetails();
+  roomSheet.showModal();
+});
 
 function drawTower() {
   const rows = [];
@@ -844,7 +901,7 @@ const help = byId('help');
 const settingsDialog = byId('settings');
 initSettingsUI({
   dialog: settingsDialog,
-  openButtons: [byId('settings-open'), byId('settings-open-help')],
+  openButtons: [byId('settings-open'), byId('settings-open-mobile'), byId('settings-open-help'), byId('debug-indicator')],
   settings,
   onChange: () => {
     saveSettings(settings);

@@ -23,8 +23,9 @@ test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy 
     await expect(page.locator('.room.cafe')).toHaveCSS('background-image', /room-cafe\.png/);
 
     await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
-    await expect(page.getByRole('button', { name: /^Eigentumswohnung / })).toContainText('18.500 €');
-    await expect(page.getByRole('button', { name: /^Sicherheit / })).toContainText('aktuell 86 % abgedeckt');
+    const buildMenu = page.getByRole('dialog', { name: 'Bauen' });
+    await expect(buildMenu.getByRole('button', { name: /^Eigentumswohnung / })).toContainText('18.500 €');
+    await expect(buildMenu.getByRole('button', { name: /^Sicherheit / })).toContainText('aktuell 86 % abgedeckt');
     await page.getByRole('button', { name: 'Baumenü schließen' }).tap();
 
     const close = () => page.getByRole('button', { name: 'Raumdetails schließen' }).tap();
@@ -50,6 +51,20 @@ test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy 
     await page.locator('#undo-demolition').tap();
     await sold.tap();
     await expect(page.locator('#room-sale')).toHaveText('Verkauft');
+    await close();
+
+    const services = page.getByRole('region', { name: 'Gebäudebetrieb' });
+    await expect(services.locator('#condo-count')).toHaveText('1 offen · 1 verkauft');
+    await expect(services.locator('#security-coverage')).toHaveText('86 %');
+    await page.locator('#demolish').tap();
+    await services.getByRole('button', { name: 'Offenen Verkauf ansehen' }).tap();
+    await expect(page.locator('#room-sale')).toHaveText('18.500 €');
+    await close();
+    await services.getByRole('button', { name: 'Sicherheit bauen' }).tap();
+    await expect(page.locator('#current-tool')).toContainText('Sicherheit');
+    await page.getByRole('button', { name: 'Etage 3, Feld 1, freies Feld' }).tap();
+    await expect(services.locator('#security-coverage')).toHaveText('100 %');
+    await expect(services.getByRole('button', { name: 'Sicherheit bauen' })).toBeHidden();
   } finally {
     await context.close();
   }
@@ -572,7 +587,8 @@ test('Einstellungen: Der Debug-Einnahmen-Faktor wirkt sofort, bleibt nach dem Ne
   const net = async () => Number((await page.locator('#hourly-net').textContent()).match(/[+-]?\d+/)[0]);
   const base = await net();
   expect(base).toBeGreaterThan(0);
-  await expect(page.locator('#hourly-net')).not.toContainText('Debug');
+  const debug = page.locator('#debug-indicator');
+  await expect(debug).toBeHidden();
 
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Einstellungen' });
@@ -584,28 +600,33 @@ test('Einstellungen: Der Debug-Einnahmen-Faktor wirkt sofort, bleibt nach dem Ne
   await slider.fill('3');
   await expect(dialog.locator('output')).toHaveText('3,0 ×');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#hourly-net')).toContainText('Debug ×3');
+  await expect(debug).toHaveText('Debug ×3');
+  await expect(debug).toBeVisible();
+  await expect(page.locator('#goal-reward')).toContainText('24.000 €');
   expect(await net()).toBeGreaterThanOrEqual(base * 3 - 2);
 
   await page.reload();
-  await expect(page.locator('#hourly-net')).toContainText('Debug ×3');
-  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await debug.click();
   await expect(dialog.getByLabel('Einnahmen-Faktor')).toHaveValue('3');
   await dialog.getByRole('button', { name: 'Debug: Standardwerte' }).click();
   await expect(dialog.locator('output')).toHaveText('1,0 ×');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#hourly-net')).not.toContainText('Debug');
+  await expect(debug).toBeHidden();
+  await expect(page.locator('#goal-reward')).toContainText('8.000 €');
   expect(await net()).toBe(base);
 });
 
-test('Einstellungen sind auf schmalen Bildschirmen über die Spielhilfe erreichbar', async ({ page }) => {
+test('Einstellungen sind auf schmalen Bildschirmen direkt und über die Spielhilfe erreichbar', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');
   await expect(page.locator('#settings-open')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
-  await page.getByRole('button', { name: 'Spielhilfe', exact: true }).click();
-  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Einstellungen' });
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await expect(dialog.getByLabel('Einnahmen-Faktor')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Einstellungen schließen' }).click();
+  await page.getByRole('button', { name: 'Spielhilfe', exact: true }).click();
+  await page.locator('#help').getByRole('button', { name: 'Einstellungen', exact: true }).click();
   await expect(dialog).toBeVisible();
   await expect(page.locator('#help')).not.toHaveAttribute('open', '');
   await expect(dialog.getByLabel('Einnahmen-Faktor')).toBeVisible();

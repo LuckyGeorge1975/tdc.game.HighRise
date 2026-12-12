@@ -15,7 +15,7 @@ export const SETTINGS_SECTIONS = [
     fields: [
       {
         key: 'incomeMultiplier', type: 'range', label: 'Einnahmen-Faktor',
-        hint: 'Vervielfacht Mieteinnahmen, Stadtziel-Prämien und Wohnungsverkäufe. Ausgaben und Verluste bleiben gleich.',
+        hint: 'Wirkt auf positive Stundenergebnisse, Stadtprämien und Wohnungsverkäufe. Mit 1,0 × gelten die Standardbeträge.',
         min: 0.5, max: 10, step: 0.5, default: 1, unit: '×',
       },
     ],

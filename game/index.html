@@ -27,7 +27,7 @@
 
   <main>
     <div class="overview" aria-label="Kennzahlen">
-      <div class="metric money"><span class="metric-icon" data-icon="wallet"></span><div><span>Kontostand</span><strong id="cash"></strong><small id="hourly-net"></small></div></div>
+      <div class="metric money"><span class="metric-icon" data-icon="wallet"></span><div><span>Kontostand</span><strong id="cash"></strong><small id="hourly-net"></small><button type="button" class="build-status-button" id="debug-indicator" aria-haspopup="dialog" aria-controls="settings" hidden></button></div></div>
       <div class="metric"><span class="metric-icon" data-icon="people"></span><div><span>Belegung</span><strong id="population"></strong></div></div>
       <div class="metric"><span class="metric-icon" data-icon="smile"></span><div><span>Zufriedenheit</span><strong id="satisfaction"></strong></div></div>
       <div class="metric"><span class="metric-icon" data-icon="layers"></span><div><span>Stockwerke</span><strong id="floor-count"></strong></div></div>
@@ -86,7 +86,10 @@
               </div>
             </div>
           </div>
-          <footer class="blueprint-footer"><span class="save-state" id="save-state"></span></footer>
+          <footer class="blueprint-footer">
+            <span class="save-state" id="save-state"></span>
+            <button type="button" class="build-status-button" id="settings-open-mobile" aria-haspopup="dialog" aria-controls="settings">Einstellungen</button>
+          </footer>
         </section>
         <section class="tower-actions panel" aria-labelledby="tower-actions-title">
           <h2 id="tower-actions-title">Turmausbau</h2>
@@ -119,6 +122,18 @@
             <div class="transport-row"><span>Längste Wartezeit</span><strong id="floor-wait-max"></strong></div>
             <p id="floor-destinations"></p>
           </details>
+        </section>
+        <section class="building-services" id="building-services" aria-labelledby="building-services-title" hidden>
+          <h2 id="building-services-title"><span data-icon="tower"></span>Gebäudebetrieb</h2>
+          <div class="building-service" id="security-summary" hidden>
+            <div class="service-metric"><span>Einbruchschutz</span><strong id="security-coverage"></strong></div>
+            <p id="security-note"></p>
+            <button type="button" class="build-status-button" id="security-plan" hidden>Sicherheit bauen</button>
+          </div>
+          <div class="building-service" id="condo-summary" hidden>
+            <div class="service-metric"><span>Eigentumswohnungen</span><strong id="condo-count"></strong></div>
+            <button type="button" class="build-status-button" id="condo-inspect" hidden>Offenen Verkauf ansehen</button>
+          </div>
         </section>
         <section class="activity">
           <h2><span data-icon="activity"></span>Chronik</h2>
