@@ -290,6 +290,8 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   color: var(--muted); font-size: 12px;
 }
 .day-event strong { color: var(--text); }
+#vip-event:not(.bad-press) { border-left-color: var(--teal); }
+#vip-event.bad-press { border-left-color: var(--danger); }
 .goal-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
 .goal-steps p { color: var(--muted); font-size: 12px; }
 #goal-next { grid-column: 1 / -1; margin: 0; font-size: 11px; color: var(--blue); }

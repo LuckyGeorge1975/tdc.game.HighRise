@@ -649,4 +649,18 @@ test('VIP-Besuch: braucht Sterne und Luxuszimmer, zahlt nur bei Zufriedenheit', 
   state.dayEvents = false;
   assert.equal(days.filter(day => vipVisit(state, day)).length, 0);
   assert.equal(vipVisit({ ...state, dayEvents: true }, 2), null);
+
+  state.dayEvents = true;
+  state.satisfaction = 90;
+  const day = days.find(day => vipVisit(state, day));
+  const { bonus } = vipVisit(state, day);
+  state.hour = day * 24 - 1;
+  const press = { ...structuredClone(state), satisfaction: VIP_MIN_SATISFACTION - 6 };
+  const traffic = { waiting: 0, meanPeak: 0, reliability: 1 };
+  advanceHour(state, traffic, { incomeMultiplier: 2 });
+  advanceHour(press, traffic);
+  assert.deepEqual(state.lastVipVisit, { day, bonus: bonus * 2, satisfactionLoss: 0 });
+  assert.deepEqual(press.lastVipVisit, { day, bonus: 0, satisfactionLoss: 3 });
+  assert.deepEqual(loadGame(JSON.stringify(state)).lastVipVisit, state.lastVipVisit);
+  assert.equal(loadGame(JSON.stringify({ ...state, lastVipVisit: { ...state.lastVipVisit, day: day + 1 } })).lastVipVisit, undefined);
 });

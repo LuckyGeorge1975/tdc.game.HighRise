@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ROOM_TYPES, GOALS, buildRoom, dayEvent, hourlyNet, newGame } from '../game/simulation.js';
+import { ROOM_TYPES, GOALS, advanceHour, buildRoom, dayEvent, hourlyNet, newGame, vipVisit } from '../game/simulation.js';
 import { createTraffic, tick, TICKS_PER_HOUR, TICKS_PER_MINUTE } from '../game/traffic.js';
 
 test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy sichtbar', async ({ browser }) => {
@@ -764,4 +764,49 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     await expect(value('cafe')).toBeHidden();
     await expect(page.locator('#tower-actions')).toBeVisible();
   });
+});
+
+test('VIP-Ergebnis auf dem Smartphone bleibt nach dem Neuladen bis Mitternacht sichtbar', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
+  try {
+    const saved = {
+      ...newGame(), cash: 1000000, milestone: GOALS.length, speed: 0, satisfaction: 90,
+      floors: [[], ...Array.from({ length: 10 }, () => [0, 6, 9].map(start => ({ type: 'office', start })))],
+    };
+    saved.floors[1][0].type = 'hotel';
+    saved.floors[10][0].type = 'penthouse';
+    const day = Array.from({ length: 200 }, (_, day) => day).find(day => vipVisit(saved, day) && dayEvent(saved, day));
+    saved.hour = day * 24 - 1;
+    const press = { ...structuredClone(saved), satisfaction: 66 };
+    advanceHour(saved, { waiting: 0, meanPeak: 0, reliability: 1 }, { incomeMultiplier: 2 });
+    advanceHour(press, { waiting: 0, meanPeak: 0, reliability: 1 });
+    await page.addInitScript(game => {
+      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', JSON.stringify(game));
+    }, saved);
+    const banner = page.getByRole('complementary', { name: 'VIP-Besuch' });
+    await page.goto('./');
+    await expect(banner).toContainText('+3.400 € einmalige Prämie');
+    await expect(page.locator('#day-event')).toBeVisible();
+    await page.reload();
+    await expect(banner).toContainText('+3.400 € einmalige Prämie');
+    await page.locator('#stars').tap();
+    const stars = page.getByRole('dialog', { name: 'Sterne-Wertung' });
+    await expect(stars.locator('#vip-requirements')).toContainText('Ab 2 Sternen');
+    await expect(stars.locator('#vip-eligibility')).toContainText('1.700 € Prämie möglich');
+    await stars.getByRole('button', { name: 'Sterne-Wertung schließen' }).tap();
+
+    const load = async game => {
+      await page.evaluate(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), game);
+      await page.reload();
+    };
+    await load(press);
+    await expect(banner).toContainText('Schlechte Presse · −3 Prozentpunkte');
+    await page.locator('#stars').tap();
+    await expect(stars.locator('#vip-eligibility')).toContainText('kostet schlechte Presse 3 Prozentpunkte');
+    await stars.getByRole('button', { name: 'Sterne-Wertung schließen' }).tap();
+    await load({ ...press, hour: press.hour + 24 });
+    await expect(banner).toBeHidden();
+  } finally {
+    await page.close();
+  }
 });
