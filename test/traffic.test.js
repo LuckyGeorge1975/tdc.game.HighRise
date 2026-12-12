@@ -620,3 +620,43 @@ test('Alte Verkehrsstände ohne Treppenzähler laden weiter', () => {
   saved.day.stairs = -1;
   assert.equal(restoreTraffic(game, saved), null);
 });
+
+function cinemaTower(floors = 8) {
+  const game = tower(floors);
+  game.milestone = 5;
+  game.floors[floors - 1] = [];
+  assert.equal(buildRoom(game, 'cinema', floors - 1, 0), '');
+  return game;
+}
+
+test('Das Kino lockt Gäste zu festen Vorstellungen, nicht zum Mittagessen', () => {
+  const game = cinemaTower();
+  const traffic = createTraffic(game, { seed: 2, cars: 2 });
+  const cinema = traffic.venues.find(v => v.kind === 'cinema');
+  const staff = traffic.persons.filter(p => p.kind === 'cinema');
+  assert.equal(staff.length, 4);
+  const arrivals = [];
+  for (let i = 0; i < TICKS_PER_DAY; i++) {
+    const before = traffic.persons.map(p => p.state === 'walking' || p.state === 'waiting' || p.state === 'riding');
+    tick(traffic);
+    traffic.persons.forEach((p, index) => {
+      if (!before[index] || p.kind === 'cinema') return;
+      if (p.state === 'idle' && p.floor === cinema.floor && p.x === cinema.x) arrivals.push(Math.floor(traffic.tick / TICKS_PER_MINUTE));
+    });
+  }
+  assert.ok(arrivals.length > 10, String(arrivals.length));
+  assert.ok(arrivals.every(minute => (minute >= 18 * 60 + 10 && minute < 19 * 60 + 30) || (minute >= 20 * 60 + 40 && minute < 22 * 60)), arrivals.join());
+  const visits = traffic.lastDay.visits[`${cinema.floor}:${cinema.x}`];
+  assert.equal(visits, arrivals.length);
+});
+
+test('Ein Turm nur mit Kino und ohne Ausflugsziele bleibt stabil', () => {
+  const game = newGame();
+  game.milestone = 5;
+  game.cash = 1e9;
+  game.floors = [[], []];
+  buildRoom(game, 'cinema', 1, 0);
+  const traffic = createTraffic(game, { seed: 1, cars: 1 });
+  run(traffic, 2 * TICKS_PER_DAY, true);
+  assert.deepEqual(Object.keys(traffic.persons.reduce((kinds, p) => ({ ...kinds, [p.kind]: 1 }), {})), ['cinema']);
+});
