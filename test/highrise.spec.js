@@ -149,13 +149,34 @@ test('Raumdetails sind per Touch erreichbar und erhalten das gewählte Bauwerkze
     await expect(details).toBeVisible();
     await expect(details.locator('#room-people')).toHaveText('3 Pers.');
     await expect(details.locator('#room-rent')).toHaveText('17 €/h');
-    await expect(details.locator('#room-forecast')).toHaveText('17 €/h');
+    await expect(details.locator('#room-adjusted-rent')).toHaveText('17 €/h');
+    await expect(details.locator('#room-rent-source')).toHaveText('Nachfrageprognose · 100 %');
     await expect(details.locator('#room-warning')).toContainText('2 von 3 Verwarnungen');
     await expect(details.locator('#room-visits')).toHaveText('0 heute · 0 gestern');
     await details.getByRole('button', { name: 'Raumdetails schließen' }).tap();
     await expect(room).toBeFocused();
     await expect(page.locator('#current-tool')).toContainText('Büro');
   } finally { await page.close(); }
+});
+
+test('Gewerbemiete nutzt die gespeicherte Auslastung je Lokal, auch bei null Besuchen', async ({ page }) => {
+  const game = { ...newGame(), speed: 0 };
+  expect(buildRoom(game, 'shop', 2, 0)).toBe('');
+  expect(buildRoom(game, 'shop', 2, 2)).toBe('');
+  const traffic = createTraffic(game, { minute: game.hour * 60 });
+  traffic.visitAvg = { '2:0.5': 6, '2:2.5': 0 };
+  await page.addInitScript(saved => {
+    if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+  }, JSON.stringify({ ...game, traffic }));
+  await page.goto('./');
+  await page.reload();
+  const details = page.getByRole('dialog', { name: 'Laden · Etage 2' });
+  for (const [field, fill, rent] of [[1, 50, '8,5 €/h'], [3, 0, '0 €/h']]) {
+    await page.getByRole('button', { name: `Etage 2, Feld ${field}, Laden`, exact: true }).click();
+    await expect(details.locator('#room-rent-source')).toHaveText(`Gemessene Besuche · ${fill} %`);
+    await expect(details.locator('#room-adjusted-rent')).toHaveText(rent);
+    await details.getByRole('button', { name: 'Raumdetails schließen' }).click();
+  }
 });
 
 test('Restaurantname und Sperrhinweis überlappen sich bei 375 Pixeln nicht', async ({ page }) => {

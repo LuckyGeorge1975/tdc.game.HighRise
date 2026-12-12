@@ -127,9 +127,13 @@
     <dl id="room-details">
       <div><dt>Kapazität</dt><dd id="room-people"></dd></div>
       <div><dt>Basismiete</dt><dd id="room-rent"></dd></div>
-      <div id="room-forecast-row" hidden><dt>Miete nach Nachfrage</dt><dd id="room-forecast"></dd></div>
+      <div id="room-adjusted-rent-row" hidden>
+        <dt>Miete nach Auslastung<small id="room-rent-source"></small></dt>
+        <dd id="room-adjusted-rent"></dd>
+      </div>
       <div id="room-visits-row" hidden><dt>Besuche</dt><dd id="room-visits"></dd></div>
     </dl>
+    <p id="room-rent-context" hidden>Vor dem Einfluss von Zufriedenheit und Aufzugsverkehr.</p>
     <p id="room-warning" hidden></p>
   </dialog>
 

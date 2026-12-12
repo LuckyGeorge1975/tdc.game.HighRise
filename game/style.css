@@ -318,6 +318,8 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
 #room-details div:not([hidden]) { display: flex; justify-content: space-between; gap: 10px; }
 #room-details dt { color: var(--muted); }
 #room-details dd { margin: 0; font-weight: 650; text-align: right; }
+#room-rent-source { display: block; font-size: 11px; }
+#room-rent-context { margin: 10px 0 0; font-size: 11px; }
 #room-warning { margin-bottom: 0; color: var(--danger); }
 .reset-button { padding: 7px 10px; border: 1px solid #915d53; border-radius: 6px; background: #392b31; color: var(--danger); }
 

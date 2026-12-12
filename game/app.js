@@ -3,7 +3,7 @@ import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
   upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
-  unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
+  unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent, venueKey,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, TICKS_PER_MINUTE, MAX_CATCH_UP_TICKS, elapsedTrafficTicks, createTraffic, restoreTraffic,
@@ -418,10 +418,12 @@ function updateRoomDetails() {
   const { floor, column } = focusCell;
   const room = roomAt(state, floor, column);
   const warning = byId('room-warning');
+  const rentContext = byId('room-rent-context');
   byId('room-details').hidden = !room;
   if (!room) {
     byId('room-title').textContent = `Freies Feld · ${floorLabel(floor)}`;
     warning.hidden = true;
+    rentContext.hidden = true;
     return;
   }
   const info = ROOM_TYPES[room.type];
@@ -429,10 +431,15 @@ function updateRoomDetails() {
   byId('room-title').textContent = `${info.name} · ${floorLabel(floor)}`;
   byId('room-people').textContent = `${info.people} Pers.`;
   byId('room-rent').textContent = rentPerHour(info.income);
-  byId('room-forecast-row').hidden = !info.visitors;
-  byId('room-forecast').textContent = info.visitors ? rentPerHour(info.income * venueDemand(state)) : '';
+  byId('room-adjusted-rent-row').hidden = !info.visitors;
+  rentContext.hidden = !info.visitors;
   byId('room-visits-row').hidden = !info.visitors;
   if (info.visitors) {
+    const measured = liveStats(traffic).venueFill[venueKey(floor, room)];
+    const fill = measured ?? venueDemand(state);
+    const source = measured === undefined ? 'Nachfrageprognose' : 'Gemessene Besuche';
+    byId('room-adjusted-rent').textContent = rentPerHour(info.income * fill);
+    byId('room-rent-source').textContent = `${source} · ${numbers.format(Math.round(fill * 100))} %`;
     const visits = venueVisits(traffic, floor, room);
     byId('room-visits').textContent = `${visits.today} heute · ${visits.yesterday} gestern`;
   }
