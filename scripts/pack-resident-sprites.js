@@ -8,7 +8,7 @@ const [standPath, stridePath, otherStridePath] = process.argv.slice(2);
 if (!standPath || !stridePath || !otherStridePath) throw new Error('Drei Figurenbögen angeben: Standpose und beide Gehposen.');
 const columns = 6;
 const rows = 5;
-const width = 64;
+const width = 96;
 const height = 112;
 const frames = 6;
 const atlasWidth = width * frames;
@@ -68,7 +68,7 @@ function removeIsolatedPixels(rgba, w, h) {
   }
 }
 
-function extract({ w, rgb, limits }, index, personHeight) {
+function extract({ w, rgb, limits }, index) {
   const column = index % columns;
   const row = Math.floor(index / columns);
   const left = Math.round(w * column / columns);
@@ -101,14 +101,23 @@ function extract({ w, rgb, limits }, index, personHeight) {
     if (n < cw * (ch - 1)) queue.push(n + cw);
   }
   removeIsolatedPixels(rgba, cw, ch);
-  return magick(['-size', `${cw}x${ch}`, '-depth', '8', 'rgba:-', '-channel', 'RGBA', '-trim', '+repage',
-    '+channel', '-filter', 'Lanczos', '-resize', `58x${personHeight}`, '-gravity', 'south',
-    '-background', 'none', '-extent', `${width}x${height}`, '-depth', '8', 'rgba:-'], rgba);
+  const image = magick(['-size', `${cw}x${ch}`, '-depth', '8', 'rgba:-', '-trim', '+repage', 'pam:-'], rgba);
+  const header = image.subarray(0, image.indexOf('ENDHDR\n')).toString('ascii');
+  return {
+    image,
+    width: Number(header.match(/^WIDTH (\d+)$/m)[1]),
+    height: Number(header.match(/^HEIGHT (\d+)$/m)[1]),
+  };
 }
 
-function place(tile, profile, frame, rise = 0) {
-  for (let y = rise; y < height; y++) {
-    const offset = ((profile * height + y - rise) * atlasWidth + frame * width) * 4;
+function fit(pose, scale) {
+  return magick(['pam:-', '-filter', 'Lanczos', '-resize', `${scale * 100}%`,
+    '-gravity', 'south', '-background', 'none', '-extent', `${width}x${height}`, '-depth', '8', 'rgba:-'], pose.image);
+}
+
+function place(tile, profile, frame) {
+  for (let y = 0; y < height; y++) {
+    const offset = ((profile * height + y) * atlasWidth + frame * width) * 4;
     tile.copy(atlas, offset, y * width * 4, (y + 1) * width * 4);
   }
 }
@@ -118,13 +127,17 @@ const walking = openSheet(stridePath);
 const otherStep = openSheet(otherStridePath);
 for (const [index, profile] of residentProfiles.entries()) {
   const personHeight = profile.age < 13 ? 84 : profile.age < 18 ? 96 : 105;
-  const idle = extract(standing, index, personHeight);
-  const stride = extract(walking, index, personHeight);
+  const poses = [standing, walking, otherStep].map(sheet => extract(sheet, index));
+  // Schrittlänge und Kniebeugung ändern den Ausschnitt, der Maßstab bleibt je Figur gleich.
+  const scale = Math.min(personHeight / poses[0].height,
+    (width - 4) / Math.max(...poses.map(pose => pose.width)),
+    (height - 2) / Math.max(...poses.map(pose => pose.height)));
+  const [idle, stride, opposite] = poses.map(pose => fit(pose, scale));
   place(idle, index, 0);
   place(stride, index, 1);
-  place(idle, index, 2, 1);
-  place(extract(otherStep, index, personHeight), index, 3);
-  place(idle, index, 4, 1);
+  place(idle, index, 2);
+  place(opposite, index, 3);
+  place(idle, index, 4);
   place(idle, index, 5);
 }
 magick(['-size', `${atlasWidth}x${atlasHeight}`, '-depth', '8', 'rgba:-', '-strip',
