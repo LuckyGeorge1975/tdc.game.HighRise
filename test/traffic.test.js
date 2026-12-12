@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SimulationClock } from '../game/simulation-clock.js';
 import { TrafficPresentation } from '../game/traffic-presentation.js';
-import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend, isExpressStop } from '../game/simulation.js';
+import { newGame, extendWidth, digBasement, moveShaft, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend, isExpressStop } from '../game/simulation.js';
 import {
   TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
-  queueOnFloor, venueVisits, restoreTraffic, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
+  queueOnFloor, venueVisits, venueMeasurement, restoreTraffic, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
 } from '../game/traffic.js';
 
 function tower(floors, rooms = [['office', 0], ['office', 6], ['flat', 9]]) {
@@ -789,4 +789,42 @@ test('Der Sicherheitsdienst geht dreimal am Tag Streife durch den Turm', () => {
   }
   assert.ok(visited.size >= 1);
   assert.deepEqual(traffic.lastDay.visits, {});
+});
+
+test('Lokalaufzug und gespeicherter Verkehr bedienen negative Etagen und Spalten', () => {
+  const game = { ...newGame(), cash: 100000, milestone: 4 };
+  assert.equal(extendWidth(game, 'west'), '');
+  assert.equal(digBasement(game), '');
+  assert.equal(buildRoom(game, 'cafe', -1, -1), '');
+  const traffic = createTraffic(game, { seed: 33 });
+  run(traffic, 10 * 60 * TICKS_PER_MINUTE, true);
+  assert.ok(traffic.persons.some(person => person.floor === -1));
+  assert.ok(traffic.day.boardings > 0);
+  assert.equal(moveShaft(game, -1), 'Die Spalte muss auf allen Etagen frei sein.');
+  assert.equal(moveShaft(game, 4), '');
+  syncPopulation(traffic, game);
+  assert.equal(traffic.shaft, 4);
+  run(traffic, 20 * TICKS_PER_MINUTE, true);
+  game.hour = Math.floor(traffic.tick / TICKS_PER_HOUR);
+  const loaded = loadGame(JSON.stringify({ ...game, traffic }));
+  const restored = restoreTraffic(loaded, loaded.traffic);
+  assert.equal(restored?.shaft, 4);
+  assert.deepEqual(restored.cars, traffic.cars);
+  assert.ok(restored.persons.some(person => person.roomFloor === -1 && person.roomStart === -1));
+});
+
+test('Besuchsmessung unterscheidet einen vollständigen Nulltag und Neubau auf demselben Feld', () => {
+  const game = { ...newGame(), cash: 100000, milestone: 4 };
+  buildRoom(game, 'cafe', 2, 0);
+  const room = game.floors[2].find(item => item.type === 'cafe');
+  const traffic = createTraffic(game, { seed: 42 });
+  assert.deepEqual(venueMeasurement(traffic, 2, room), { today: null, yesterday: null });
+  traffic.tick = TICKS_PER_DAY;
+  traffic.lastDay = { ...traffic.day, visits: {} };
+  assert.deepEqual(venueMeasurement(traffic, 2, room), { today: 0, yesterday: 0 });
+  demolishRoom(game, 2, 0);
+  syncPopulation(traffic, game);
+  buildRoom(game, 'cafe', 2, 0);
+  syncPopulation(traffic, game);
+  assert.deepEqual(venueMeasurement(traffic, 2, room), { today: null, yesterday: null });
 });

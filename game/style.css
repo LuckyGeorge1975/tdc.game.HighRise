@@ -167,7 +167,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .viewport { height: clamp(350px, 50vh, 650px); overflow: auto; background: #203348; }
 .scene {
   position: relative; display: flex; justify-content: center; align-items: end;
-  min-width: 420px; min-height: 100%; padding: 72px 40px 30px 52px; isolation: isolate;
+  min-width: max(420px, calc(100% + var(--extra-columns, 0) * 24px)); min-height: 100%; padding: 72px 40px 30px 52px; isolation: isolate;
   background:
     linear-gradient(#a0c9e212 1px, transparent 1px),
     linear-gradient(90deg, #a0c9e212 1px, transparent 1px),
@@ -194,10 +194,10 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .roof-build:hover { background: #634832; }
 .tower-grid { position: relative; border-inline: 3px solid #74879a; box-shadow: 0 10px 29px #0e192c96; }
 .floor {
-  position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: 1fr; height: 61px;
+  position: relative; display: grid; grid-template-columns: repeat(var(--columns, 12), minmax(0, 1fr)); grid-template-rows: 1fr; height: 61px;
   border-bottom: 4px solid var(--art-floor-edge); background: var(--art-floor-wall);
 }
-.floor:last-child { height: 70px; border-bottom-color: #a09283; }
+.floor.ground-floor { height: 70px; border-bottom-color: #a09283; }
 .floor-number {
   position: absolute; top: 50%; right: calc(100% + 10px); transform: translateY(-50%);
   color: #c8dce9; font: 650 10px ui-monospace, monospace; white-space: nowrap;
@@ -234,10 +234,10 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   background: #273b49 var(--art-shaft) center / 100% 100% no-repeat;
 }
 .lift-car {
-  position: absolute; z-index: 1; pointer-events: none; left: calc(42.4% + var(--i, 0) * 6.9% / var(--n, 1)); bottom: 0;
+  position: absolute; z-index: 1; pointer-events: none; left: calc(var(--shaft-left, 42.4%) + var(--i, 0) * var(--shaft-width, 6.9%) / var(--n, 1)); bottom: 0;
   display: grid; place-items: center; color: #fff; font: 700 11px ui-monospace, monospace;
   -webkit-text-stroke: 2px #172536; paint-order: stroke fill;
-  width: max(5px, calc(6.9% / var(--n, 1) - 1px)); height: 32px; border: 1px solid #b6d0dc;
+  width: max(5px, calc(var(--shaft-width, 6.9%) / var(--n, 1) - 1px)); height: 32px; border: 1px solid #b6d0dc;
   background: #327682 var(--art-lift) center / 100% 100% no-repeat;
   transform: translateY(calc(var(--car-y, 4px) * -1));
 }
@@ -374,7 +374,7 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
   #drawing-caption { display: none; }
   #tower-nav:not([hidden]) { grid-template-columns: auto minmax(0, 1fr) auto; justify-content: stretch; padding-inline: 8px; }
   .viewport { height: clamp(270px, 40svh, 370px); }
-  .scene { min-width: 0; padding: 28px 15px 20px 34px; }
+  .scene { min-width: calc(100% + var(--extra-columns, 0) * 24px); padding: 28px 15px 20px 34px; }
   .operations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .operations .activity { grid-column: span 2; border-left: 0; border-top: 1px solid var(--line); }
 }
@@ -402,4 +402,60 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
   .floor-number { right: calc(100% + 6px); }
   .operations { display: block; }
   .operations section + section { border-top: 1px solid var(--line); border-left: 0; }
+}
+
+.layout-tools { margin-top: 10px; font-size: 12px; }
+.layout-tools summary { min-height: 34px; padding-block: 8px; color: var(--blue); cursor: pointer; }
+.layout-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 6px; }
+.layout-actions button { min-height: 40px; text-align: left; }
+.layout-actions button[aria-pressed="true"] { border-color: var(--accent); }
+.layout-actions small { display: block; color: var(--accent); }
+#layout-feedback { margin: 8px 0 0; color: var(--danger); }
+.floor.basement { background: repeating-linear-gradient(145deg, #302a2b 0 9px, #3e3332 9px 10px); border-bottom-color: #928077; }
+#layout-summary { margin: 0 0 8px; color: var(--muted); }
+
+.heatmap-bar:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; padding: 8px 13px;
+  border-bottom: 1px solid var(--line); font-size: 12px;
+}
+.heatmap-bar select, #heatmap-mode {
+  min-height: 36px; border: 1px solid #526477; background: #202b38; color: var(--text);
+  border-radius: 6px; padding-inline: 8px; font: inherit;
+}
+.heatmap-bar p { flex: 1 0 100%; margin: 0; color: var(--muted); line-height: 1.4; }
+#heatmap-legend:not([hidden]) {
+  display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 3px 10px; list-style: none; padding: 0; margin: 0;
+}
+#heatmap-legend li { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+#heatmap-legend li::before {
+  content: ''; width: 10px; height: 10px; border-radius: 2px; border: 1px solid #aebac7;
+  background: var(--heat-fill);
+}
+[data-heat="missing"] { --heat-fill: repeating-linear-gradient(145deg, #343f4e 0 4px, #566174 4px 6px); }
+[data-heat="zero"] { --heat-fill: #627588; --heat-wash: #62758829; }
+[data-heat="loss"] { --heat-fill: #bb5653; --heat-wash: #dc504d44; }
+[data-heat="low"] { --heat-fill: #5b998f; --heat-wash: #5b998f40; }
+[data-heat="mid"] { --heat-fill: #519b65; --heat-wash: #519b6559; }
+[data-heat="high"] { --heat-fill: #a4d37e; --heat-wash: #a4d37e78; }
+.room[data-heat]::before {
+  content: ''; position: absolute; inset: 0; background: var(--heat-wash, var(--heat-fill));
+  opacity: .73; box-shadow: inset 0 0 0 2px var(--heat-fill); pointer-events: none;
+}
+.room[data-heat="missing"]::before { opacity: .5; }
+.heatmap-value:not([hidden]) {
+  position: absolute; z-index: 3; bottom: 3px; left: 3px; max-width: calc(100% - 6px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+  padding: 2px 3px; border-radius: 3px; color: #fff; background: #192633;
+  font: 700 10px ui-monospace, monospace;
+}
+.blueprint[data-heatmap] .build-status:not(:has(#lift-service:not([hidden]))),
+.blueprint[data-heatmap] .build-selection,
+.blueprint[data-heatmap] #message,
+.blueprint[data-heatmap] .roof-build { display: none; }
+
+.heatmap-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#heatmap-mode { max-width: 46%; }
+@media (max-width: 720px) {
+  .blueprint-head { column-gap: 6px; padding-inline: 10px; }
+  #heatmap-mode { width: min(33%, 130px); }
 }

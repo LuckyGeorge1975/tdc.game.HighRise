@@ -6,7 +6,7 @@
 // Traffic-State liegt, damit gleiche Seeds gleiche Tage ergeben.
 //
 // Zeit: 1 Tick = 10 Spielsekunden, 1 Tag = 8640 Ticks.
-import { COLUMNS, SHAFT, ROOM_TYPES, roomCenter, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
+import { SHAFT, ROOM_TYPES, allFloors, leftColumn, rightColumn, bottomFloor, shaftColumn, roomCenter, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
 
 export const TICKS_PER_MINUTE = 6;
 export const TICKS_PER_HOUR = 60 * TICKS_PER_MINUTE;
@@ -96,24 +96,27 @@ export function restoreTraffic(game, saved) {
       !Array.isArray(saved.cars) || saved.cars.length !== game.lift + (game.express ?? 0) ||
       saved.cars.filter(car => car?.express).length !== (game.express ?? 0) ||
       !saved.waiting || typeof saved.waiting !== 'object' || Array.isArray(saved.waiting) ||
-      !isVisits(saved.visitAvg) || !isDay(saved.day) || (saved.lastDay !== null && !isDay(saved.lastDay))) return null;
+      !isVisits(saved.visitAvg) || !isVisits(saved.visitStarted) || !isDay(saved.day) || (saved.lastDay !== null && !isDay(saved.lastDay))) return null;
 
   const top = game.floors.length - 1;
-  const validFloor = floor => isIntegerBetween(floor, 0, top);
+  const validFloor = floor => isIntegerBetween(floor, bottomFloor(game), top);
+  const left = leftColumn(game);
+  const right = rightColumn(game);
+  const validX = x => Number.isFinite(x) && x >= left && x < right;
   const validLeg = leg => leg && isIntegerBetween(leg.at, 0, TICKS_PER_DAY - 1) &&
-    validFloor(leg.floor) && isNonnegative(leg.x) && leg.x < COLUMNS &&
+    validFloor(leg.floor) && validX(leg.x) &&
     (leg.out === undefined || (leg.out === true && leg.floor === 0 && leg.x === ENTRANCE_X));
   const ids = new Set();
   const slots = new Set();
 
   for (const person of saved.persons) {
     if (!person || !isIntegerBetween(person.id, 1, saved.nextId - 1) || ids.has(person.id) ||
-        !validFloor(person.roomFloor) || !isIntegerBetween(person.roomStart, 0, COLUMNS - 1)) return null;
+        !validFloor(person.roomFloor) || !isIntegerBetween(person.roomStart, left, right - 1)) return null;
     const room = roomAt(game, person.roomFloor, person.roomStart);
     if (!room || room.start !== person.roomStart || room.type !== person.kind ||
         !isIntegerBetween(person.slot, 0, ROOM_TYPES[room.type].people - 1) || person.homeX !== roomCenter(room)) return null;
     const slot = `${person.roomFloor}:${person.roomStart}:${person.slot}`;
-    if (slots.has(slot) || !validFloor(person.floor) || !isNonnegative(person.x) || person.x >= COLUMNS ||
+    if (slots.has(slot) || !validFloor(person.floor) || !validX(person.x) ||
         !['idle', 'away', 'walking', 'waiting', 'riding'].includes(person.state) ||
         !['', 'toShaft', 'final'].includes(person.stage) ||
         !Number.isSafeInteger(person.timer) || !isIntegerBetween(person.waitFrom, 0, saved.tick) ||
@@ -145,7 +148,7 @@ export function restoreTraffic(game, saved) {
 
   const restored = {
     ...saved, config: { ...DEFAULTS, cars: game.lift, express: game.express ?? 0 }, strikes: game.strikes,
-    events: [], venues: [],
+    events: [], venues: [], shaft: shaftColumn(game),
   };
   try {
     checkInvariants(restored);
@@ -161,17 +164,36 @@ export function restoreTraffic(game, saved) {
 // place: Personen stehen dort, wo ihr Tagesplan sie zur aktuellen Uhrzeit hinführt (Start mitten am Tag).
 // Ohne place kommen neue Personen von draußen.
 export function syncPopulation(t, game, place = false) {
+  const previousShaft = t.shaft ?? SHAFT;
+  t.shaft = shaftColumn(game);
+  t.left = leftColumn(game);
+  if (t.shaft !== previousShaft) {
+    for (const p of t.persons) {
+      if (p.state === 'waiting' || p.state === 'riding') p.x = t.shaft;
+      if (p.state !== 'walking') continue;
+      if (p.stage === 'toShaft') p.timer = walkTicks(t, p.x - t.shaft);
+      else if (p.x === previousShaft) {
+        p.x = t.shaft;
+        const stairs = Math.abs(p.leg.floor - p.floor) * t.config.stairTicks;
+        p.timer = stairs + walkTicks(t, p.x - p.leg.x);
+      }
+    }
+  }
   const rooms = new Map();
   t.venues = [];
-  game.floors.forEach((floor, level) => {
+  for (const [level, floor] of allFloors(game)) {
     for (const room of floor) {
       rooms.set(`${level}:${room.start}`, { ...room, floor: level });
       if (room.type in VENUE_WEIGHTS) t.venues.push({ floor: level, x: roomCenter(room), kind: room.type });
     }
-  });
+  }
   for (const key of Object.keys(t.strikes)) if (!rooms.has(key)) delete t.strikes[key];
-  const known = new Set(t.venues.map(v => venueKey(v.floor, v.x)));
-  for (const key of Object.keys(t.visitAvg ?? {})) if (!known.has(key)) delete t.visitAvg[key];
+  const known = new Set(t.venues.filter(v => ROOM_TYPES[v.kind].visitors).map(v => venueKey(v.floor, v.x)));
+  t.visitStarted ??= {};
+  for (const counts of [t.visitStarted, t.visitAvg, t.day.visits, t.lastDay?.visits]) {
+    for (const key of Object.keys(counts ?? {})) if (!known.has(key)) delete counts[key];
+  }
+  for (const key of known) t.visitStarted[key] ??= t.tick;
   const keep = [];
   const counts = new Map();
   for (const p of t.persons) {
@@ -323,19 +345,19 @@ function startTrip(t, p, leg) {
   p.leg = leg;
   p.via = p.floor === leg.floor ? null : routeVia(t, p.floor, leg.floor);
   p.state = 'walking';
-  if (p.floor === 0 && leg.floor > 0) t.day.tried++;
+  if (p.floor === 0 && leg.floor !== 0) t.day.tried++;
   if (p.floor === leg.floor) {
     p.stage = 'final';
     p.timer = walkTicks(t, p.x - leg.x);
   } else {
     p.stage = 'toShaft';
-    p.timer = walkTicks(t, p.x - SHAFT);
+    p.timer = walkTicks(t, p.x - t.shaft);
   }
 }
 
 function arriveWalking(t, p) {
   if (p.stage === 'toShaft') {
-    p.x = SHAFT;
+    p.x = t.shaft;
     p.state = 'waiting';
     p.waitFrom = t.tick;
     (t.waiting[p.floor] ??= []).push(p.id);
@@ -366,6 +388,18 @@ export function venueVisits(t, floor, room) {
   return { today: t.day.visits?.[key] ?? 0, yesterday: t.lastDay?.visits?.[key] ?? 0 };
 }
 
+// Neue und geladene Lokale ohne bekannten Messbeginn erhalten erst nach einem vollen
+// Spieltag einen vergleichbaren Vortagswert. Null Ankünfte im Messzeitraum sind ein Messwert.
+export function venueMeasurement(t, floor, room) {
+  const start = t.visitStarted?.[venueKey(floor, roomCenter(room))] ?? t.tick;
+  const previousMidnight = (Math.floor(t.tick / TICKS_PER_DAY) - 1) * TICKS_PER_DAY;
+  const { today, yesterday } = venueVisits(t, floor, room);
+  return {
+    today: start < t.tick ? today : null,
+    yesterday: t.lastDay && start <= previousMidnight ? yesterday : null,
+  };
+}
+
 function stepPerson(t, p) {
   if (p.state === 'idle' || p.state === 'away') {
     while (p.planIdx < p.plan.length && p.plan[p.planIdx].at <= dayTick(t) && !p.leg) {
@@ -392,7 +426,7 @@ function takeStairs(t, p) {
   removeFromTransport(t, p);
   p.state = 'walking';
   p.stage = 'final';
-  p.timer = Math.abs(p.leg.floor - p.floor) * t.config.stairTicks + walkTicks(t, SHAFT - p.leg.x);
+  p.timer = Math.abs(p.leg.floor - p.floor) * t.config.stairTicks + walkTicks(t, t.shaft - p.leg.x);
   t.day.stairs = (t.day.stairs ?? 0) + 1;
 }
 
@@ -463,7 +497,7 @@ function openDoors(t, car) {
   for (const id of car.load.filter(id => target(byId(t, id)) === car.floor)) {
     const p = byId(t, id);
     p.floor = car.floor;
-    p.x = SHAFT;
+    p.x = t.shaft;
     if (p.via === car.floor) {                        // Umstieg in der Sky-Lobby
       p.via = null;
       p.state = 'waiting';
@@ -473,7 +507,7 @@ function openDoors(t, car) {
     }
     p.state = 'walking';
     p.stage = 'final';
-    p.timer = walkTicks(t, SHAFT - p.leg.x);
+    p.timer = walkTicks(t, t.shaft - p.leg.x);
   }
   car.load = car.load.filter(id => byId(t, id).state === 'riding');
 

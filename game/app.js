@@ -1,11 +1,14 @@
 import { drawIcons } from './icons.js';
 import { activateGraphics } from './graphics.js';
+import { HEATMAP_LEGENDS, HEATMAP_NOTES, heatmapRoomKey, heatmapValues } from './heatmaps.js';
 import { SimulationClock } from './simulation-clock.js';
 import { SETTINGS_KEY, loadSettings, incomeMultiplier } from './settings.js';
 import { initSettingsUI, saveSettings } from './settings-ui.js';
 import { TrafficPresentation } from './traffic-presentation.js';
 import {
-  COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
+  COLUMNS, floorName, allFloors, leftColumn, rightColumn, bottomFloor, shaftColumn,
+  MAX_WINGS, WING_COST, MAX_BASEMENTS, BASEMENT_COST, SHAFT_MOVE_COST, extendWidth, digBasement, shaftProblem, moveShaft,
+  MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
   upgradeLift, upgradeExpress, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
   unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
@@ -14,7 +17,7 @@ import {
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes,
-  syncPopulation, setCars, liveStats, inService, queueOnFloor, venueVisits,
+  syncPopulation, setCars, liveStats, inService, queueOnFloor, venueMeasurement,
   tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
 
@@ -29,7 +32,7 @@ const tickTimeLabel = tick => {
   return hourLabel(Math.floor(minute / 60)).slice(0, 3) + String(minute % 60).padStart(2, '0');
 };
 const serviceLabel = (index, until) => `Kabine ${index} bis ${tickTimeLabel(until)} in Wartung`;
-const floorLabel = floor => floor === 0 ? 'Erdgeschoss' : `Etage ${floor}`;
+const floorLabel = floorName;
 const saveKey = 'highrise.save.v1';
 const graphics = activateGraphics();
 const grid = byId('tower-grid');
@@ -43,6 +46,10 @@ const compactView = matchMedia('(max-width: 720px)');
 const floorTraffic = byId('floor-traffic');
 const trafficFloor = byId('traffic-floor');
 const roomButtons = new Map();
+const heatmapMode = byId('heatmap-mode');
+const heatmapPeriod = byId('heatmap-period');
+let roomVisuals = new Map();
+let displayedHeatmap = new Map();
 const speedButtons = document.querySelectorAll('[data-speed]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const MAX_VISUAL_FRAME_MS = 50;
@@ -66,7 +73,7 @@ let preview = [];
 let traffic;
 let savedTrafficTick;
 let liftCars = [];
-let landings = [];
+let landings = new Map();
 let clock;
 const presentation = new TrafficPresentation();
 let catchUpRemaining = 0;
@@ -159,10 +166,16 @@ function announce(message, error = false) {
 }
 
 function selectTool(type) {
+  if (type && heatmapMode.value !== 'normal') {
+    heatmapMode.value = 'normal';
+    refreshHeatmapControls();
+  }
   selected = type;
   clearPreview();
   const starts = updateTools();
-  if (type === 'demolish') announce('Wähle einen Raum für den Abriss. Verkaufte Eigentumswohnungen bringen 0 € Gutschrift.');
+  if (type === 'shaft') announce(starts ? 'Wähle eine markierte Spalte für den Schacht.' :
+    'Für den Schacht ist eine freie Spalte auf allen Etagen und ausreichendes Budget nötig.', !starts);
+  else if (type === 'demolish') announce('Wähle einen Raum für den Abriss. Verkaufte Eigentumswohnungen bringen 0 € Gutschrift.');
   else if (!type) announce('Bauwerkzeug abgewählt.');
   else if (state.cash < ROOM_TYPES[type].cost) announce('Das Baubudget reicht nicht aus.', true);
   else if (!starts) announce('Kein freier Platz für diesen Raum. Baue eine Etage oder wähle einen schmaleren Raum.', true);
@@ -170,10 +183,18 @@ function selectTool(type) {
 }
 
 function markBuildStarts() {
+  const normal = heatmapMode.value === 'normal';
+  const shafts = new Set();
+  if (normal && selected === 'shaft') {
+    for (let column = leftColumn(state); column < rightColumn(state); column++) {
+      if (!shaftProblem(state, column)) shafts.add(column);
+    }
+  }
   let count = 0;
   for (const cell of grid.querySelectorAll('.cell')) {
-    const fits = Boolean(ROOM_TYPES[selected]) &&
-      !roomProblem(state, selected, Number(cell.dataset.floor), Number(cell.dataset.column));
+    const column = Number(cell.dataset.column);
+    const fits = normal && (selected === 'shaft' ? shafts.has(column) :
+      Boolean(ROOM_TYPES[selected]) && !roomProblem(state, selected, Number(cell.dataset.floor), column));
     cell.classList.toggle('build-start', fits);
     if (fits) count++;
   }
@@ -200,6 +221,20 @@ function updateTools() {
       button.querySelector('.room-forecast').textContent = `Schützt bis zu ${SECURITY_FLOORS} Etagen · aktuell ${Math.round(securityCoverage(state) * 100)} % abgedeckt`;
     }
   }
+  for (const [id, cost, full] of [
+    ['extend-west', WING_COST, (state.west ?? 0) >= MAX_WINGS],
+    ['extend-east', WING_COST, (state.east ?? 0) >= MAX_WINGS],
+    ['dig-basement', BASEMENT_COST, -bottomFloor(state) >= MAX_BASEMENTS],
+    ['move-shaft', SHAFT_MOVE_COST, false],
+  ]) {
+    const button = byId(id);
+    button.disabled = full;
+    button.classList.toggle('over-budget', state.cash < cost);
+    button.querySelector('small').textContent = full ? 'Maximum' : money(cost);
+  }
+  const basements = Math.abs(bottomFloor(state));
+  byId('layout-summary').textContent = `${rightColumn(state) - leftColumn(state)} Felder breit · ${basements} Untergeschoss${basements === 1 ? '' : 'e'}`;
+  byId('move-shaft').setAttribute('aria-pressed', String(selected === 'shaft'));
   byId('floor-build').disabled = state.floors.length >= MAX_FLOORS;
   byId('floor-price').textContent = state.floors.length >= MAX_FLOORS ? 'Maximum' : money(FLOOR_COST);
   byId('lift-build').disabled = state.lift >= MAX_LIFT;
@@ -214,7 +249,7 @@ function updateTools() {
   byId('lift-label').textContent = state.lift < MAX_LIFT ? `${cabLabel} · +${traffic.config.carCapacity} Plätze` : cabLabel;
   byId('demolish').setAttribute('aria-pressed', String(selected === 'demolish'));
   const tool = ROOM_TYPES[selected];
-  byId('current-tool').textContent = tool ? `${tool.name} · ${tool.width} Felder` : selected === 'demolish' ? 'Abriss' : 'Kein Bauwerkzeug';
+  byId('current-tool').textContent = tool ? `${tool.name} · ${tool.width} Felder` : selected === 'demolish' ? 'Abriss' : selected === 'shaft' ? 'Schacht versetzen' : 'Kein Bauwerkzeug';
   byId('clear-tool').hidden = !selected;
   byId('undo-demolition').hidden = !state.lastDemolition;
   const refund = state.lastDemolition?.refund ?? 0;
@@ -238,7 +273,7 @@ function updateHud() {
   byId('population').textContent = `${numbers.format(people)} Pers.`;
   byId('satisfaction').textContent = `${state.satisfaction} %`;
   byId('floor-count').textContent = state.floors.length;
-  byId('drawing-caption').textContent = `SCHNITT A–A · ${COLUMNS} BAUFELDER`;
+  byId('drawing-caption').textContent = `SCHNITT A–A · ${rightColumn(state) - leftColumn(state)} BAUFELDER`;
   for (const button of speedButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === state.speed));
 
   const goal = GOALS[state.milestone];
@@ -268,6 +303,8 @@ function updateHud() {
     byId('day-event-effect').textContent = event.text;
   }
 
+  if (heatmapMode.value === 'income') refreshHeatmap();
+
   byId('history').replaceChildren(...state.history.map(event => {
     const entry = document.createElement('li');
     const time = document.createElement('time');
@@ -278,14 +315,26 @@ function updateHud() {
 }
 
 function drawTower() {
+  roomVisuals = new Map();
   const rows = [];
-  for (let floor = state.floors.length - 1; floor >= 0; floor--) {
+  const left = leftColumn(state);
+  const right = rightColumn(state);
+  const shaftIndex = shaftColumn(state) - left;
+  const columns = right - left;
+  grid.style.setProperty('--columns', columns);
+  grid.style.setProperty('--shaft-left', `${(shaftIndex + .09) / columns * 100}%`);
+  grid.style.setProperty('--shaft-width', `${.83 / columns * 100}%`);
+  viewport.style.setProperty('--extra-columns', columns - COLUMNS);
+  for (const [floor, rooms] of allFloors(state).reverse()) {
     const row = document.createElement('div');
     row.className = floor > 0 && state.express && isExpressStop(floor) ? 'floor sky' : 'floor';
     row.id = `tower-level-${floor}`;
+    row.dataset.floorLevel = floor;
+    row.classList.toggle('ground-floor', floor === 0);
+    row.classList.toggle('basement', floor < 0);
     const number = document.createElement('span');
     number.className = 'floor-number';
-    number.textContent = floor === 0 ? 'EG' : String(floor).padStart(2, '0');
+    number.textContent = floor === 0 ? 'EG' : floor < 0 ? `U${-floor}` : String(floor).padStart(2, '0');
     row.append(number);
     if (floor === 0) {
       const lobby = document.createElement('div');
@@ -299,33 +348,35 @@ function drawTower() {
         backdrop.setAttribute('aria-hidden', 'true');
         row.append(backdrop);
       }
-      for (const { type, start } of state.floors[floor]) {
+      for (const buildingRoom of rooms) {
+        const { type, start } = buildingRoom;
         const room = document.createElement('div');
         room.className = `room ${type}`;
         const info = ROOM_TYPES[type];
         const label = type === 'condo' ? 'Eigentum' : type === 'security' ? 'Wache' : info.name;
-        room.style.gridColumn = `${start + 1} / span ${info.width}`;
+        room.style.gridColumn = `${start - left + 1} / span ${info.width}`;
         room.style.setProperty('--art-room', graphics.roomArt(type));
-        room.innerHTML = `<span aria-hidden="true">${label}</span>`;
+        room.innerHTML = `<span class="room-name" aria-hidden="true">${label}</span><b class="heatmap-value" aria-hidden="true" hidden></b>`;
+        roomVisuals.set(heatmapRoomKey(floor, buildingRoom), room);
         row.append(room);
       }
     }
     const shaft = document.createElement('div');
     shaft.className = 'shaft';
-    shaft.style.gridColumn = SHAFT + 1;
+    shaft.style.gridColumn = shaftIndex + 1;
     shaft.setAttribute('aria-hidden', 'true');
     row.append(shaft);
-    if (floor > 0) {
-      for (let column = 0; column < COLUMNS; column++) {
+    if (floor !== 0) {
+      for (let column = left; column < right; column++) {
         const cell = document.createElement('button');
         const room = roomAt(state, floor, column);
-        const description = room ? ROOM_TYPES[room.type].name : column === SHAFT ? 'Aufzug' : 'freies Feld';
+        const description = room ? ROOM_TYPES[room.type].name : column === shaftColumn(state) ? 'Aufzug' : 'freies Feld';
         cell.type = 'button';
         cell.className = 'cell';
-        cell.style.gridColumn = column + 1;
+        cell.style.gridColumn = column - left + 1;
         cell.dataset.floor = floor;
         cell.dataset.column = column;
-        cell.setAttribute('aria-label', `Etage ${floor}, Feld ${column + 1}, ${description}`);
+        cell.setAttribute('aria-label', `${floorLabel(floor)}, Feld ${column - left + 1}, ${description}`);
         cell.tabIndex = focusCell.floor === floor && focusCell.column === column ? 0 : -1;
         row.append(cell);
       }
@@ -336,13 +387,14 @@ function drawTower() {
   liftCars = [];
   grid.replaceChildren(...rows, peopleLayer);
   markBuildStarts();
+  refreshHeatmap();
   ensureCars();
-  landings = rows.toReversed().map(row => grid.clientHeight - row.offsetTop - row.clientHeight);
+  landings = new Map(rows.map(row => [Number(row.dataset.floorLevel), grid.clientHeight - row.offsetTop - row.clientHeight]));
   renderTraffic();
   if (trafficFloor.options.length !== rows.length) {
     const previousFloor = Number(trafficFloor.value);
-    trafficFloor.replaceChildren(...Array.from({ length: rows.length }, (_, floor) => new Option(floorLabel(floor), floor)));
-    trafficFloor.value = Math.min(previousFloor, rows.length - 1);
+    trafficFloor.replaceChildren(...allFloors(state).map(([floor]) => new Option(floorLabel(floor), floor)));
+    trafficFloor.value = Math.max(bottomFloor(state), Math.min(previousFloor, state.floors.length - 1));
     updateFloorTraffic();
   }
   byId('rooftop').innerHTML = '<span class="roof-fixture" aria-hidden="true"></span>';
@@ -356,7 +408,8 @@ function drawTower() {
   }
   const previous = towerFloor.value;
   const options = [new Option('Etage wählen', '')];
-  for (let floor = 1; floor < state.floors.length; floor++) {
+  for (const [floor] of allFloors(state)) {
+    if (floor === 0) continue;
     const label = state.express && isExpressStop(floor) ? `${floorLabel(floor)} · Sky-Lobby` : floorLabel(floor);
     options.push(new Option(label, floor));
   }
@@ -368,24 +421,24 @@ function drawTower() {
 function updateTowerNav() {
   // Kleine Überstände im Startturm brauchen noch keine eigene Navigation.
   const rowHeight = byId('tower-level-1').offsetHeight;
-  const hide = viewport.scrollHeight - viewport.clientHeight < rowHeight;
+  const hide = !bottomFloor(state) && viewport.scrollHeight - viewport.clientHeight < rowHeight;
   if (hide && towerNav.contains(document.activeElement)) viewport.focus({ preventScroll: true });
   towerNav.hidden = hide;
 }
 
 function jumpToFloor(floor) {
-  if (floor === 0) viewport.scrollTop = viewport.scrollHeight;
+  if (floor === 0 && !bottomFloor(state)) viewport.scrollTop = viewport.scrollHeight;
   else {
     const row = byId(`tower-level-${floor}`).getBoundingClientRect();
     const view = viewport.getBoundingClientRect();
     viewport.scrollTop += row.top - view.top + (row.height - view.height) / 2;
   }
-  setFocus(Math.max(1, floor), 0, { focus: false });
+  setFocus(floor || 1, leftColumn(state), { focus: false });
 }
 
 function jumpToRoof() {
   viewport.scrollTop = 0;
-  setFocus(state.floors.length - 1, 0, { focus: false });
+  setFocus(state.floors.length - 1, leftColumn(state), { focus: false });
 }
 
 byId('tower-roof').addEventListener('click', jumpToRoof);
@@ -448,9 +501,17 @@ function showPreview(cell) {
   const floor = Number(cell.dataset.floor);
   const column = Number(cell.dataset.column);
   const room = roomAt(state, floor, column);
-  if (!room && (!selected || selected === 'demolish')) return;
+  if (heatmapMode.value === 'normal' && selected === 'shaft') {
+    const style = shaftProblem(state, column) ? 'blocked' : 'preview';
+    for (const segment of grid.querySelectorAll(`.cell[data-column="${column}"]`)) {
+      segment.classList.add(style);
+      preview.push(segment);
+    }
+    return;
+  }
+  if (!room && (!selected || selected === 'demolish' || heatmapMode.value !== 'normal')) return;
   let style;
-  if (room) style = selected === 'demolish' ? 'demolish-preview' : 'inspect-preview';
+  if (room) style = selected === 'demolish' && heatmapMode.value === 'normal' ? 'demolish-preview' : 'inspect-preview';
   else style = roomProblem(state, selected, floor, column) ? 'blocked' : 'preview';
   const start = room?.start ?? column;
   const width = ROOM_TYPES[room?.type ?? selected].width;
@@ -461,6 +522,43 @@ function showPreview(cell) {
     preview.push(segment);
   }
 }
+
+function refreshHeatmap() {
+  const mode = heatmapMode.value;
+  displayedHeatmap = mode === 'normal' ? new Map() : heatmapValues(mode, heatmapPeriod.value, state, traffic);
+  for (const [key, element] of roomVisuals) {
+    const data = displayedHeatmap.get(key);
+    const badge = element.lastElementChild;
+    if (data) element.dataset.heat = data.level;
+    else delete element.dataset.heat;
+    badge.hidden = !data;
+    const label = data?.badge ?? data?.value ?? '';
+    if (badge.textContent !== label) badge.textContent = label;
+  }
+}
+
+function refreshHeatmapControls() {
+  const mode = heatmapMode.value;
+  const legend = byId('heatmap-legend');
+  const note = byId('heatmap-note');
+  legend.hidden = note.hidden = byId('heatmap-bar').hidden = mode === 'normal';
+  viewport.closest('.blueprint').toggleAttribute('data-heatmap', mode !== 'normal');
+  byId('tower-actions').hidden = mode !== 'normal';
+  heatmapPeriod.hidden = byId('heatmap-period-label').hidden = mode !== 'visits';
+  legend.replaceChildren(...(HEATMAP_LEGENDS[mode] ?? []).map(([level, title]) => {
+    const item = document.createElement('li');
+    item.dataset.heat = level;
+    item.textContent = title;
+    return item;
+  }));
+  note.textContent = HEATMAP_NOTES[mode] ?? '';
+  clearPreview();
+  markBuildStarts();
+  refreshHeatmap();
+}
+
+heatmapMode.addEventListener('change', refreshHeatmapControls);
+heatmapPeriod.addEventListener('change', refreshHeatmap);
 
 function updateRoomDetails() {
   const { floor, column } = focusCell;
@@ -479,6 +577,15 @@ function updateRoomDetails() {
   const strikes = state.strikes[`${floor}:${room.start}`] ?? 0;
   byId('room-title').textContent = `${info.name} · ${floorLabel(floor)}`;
   byId('room-people').textContent = `${info.people} Pers.`;
+  const heat = displayedHeatmap.get(heatmapRoomKey(floor, room));
+  const heatmapRow = byId('room-heatmap-row');
+  heatmapRow.hidden = !heat;
+  if (heat) {
+    byId('room-heatmap-label').querySelector('span').textContent = heatmapMode.selectedOptions[0].textContent;
+    byId('room-heatmap-label').querySelector('small').textContent = heat.detail;
+    byId('room-heatmap-value').textContent = heat.value === '–' ? '–' :
+      heatmapMode.value === 'visits' ? `${heat.value} Besuche` : heat.value;
+  }
   byId('room-rent-label').textContent = info.upkeep ? 'Unterhalt' : condo ? 'Laufende Einnahmen' : 'Basismiete';
   byId('room-rent').textContent = rentPerHour(info.upkeep ?? rent);
   byId('room-sale-row').hidden = !condo;
@@ -511,10 +618,11 @@ function updateRoomDetails() {
   byId('room-service-label').textContent = security ? 'Einbruchschutz im Turm' : 'Hotelbetreuung';
   byId('room-service').textContent = security ? `${Math.round(securityCoverage(state) * 100)} % abgedeckt` :
     hotel ? `${Math.round(100 * coverage)} % abgedeckt` : `Bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels`;
-  byId('room-visits-row').hidden = !info.visitors;
-  if (info.visitors) {
-    const visits = venueVisits(traffic, floor, room);
-    byId('room-visits').textContent = `${visits.today} heute · ${visits.yesterday} gestern`;
+  byId('room-visits-row').hidden = !info.visitors || heatmapMode.value === 'visits';
+  if (!byId('room-visits-row').hidden) {
+    const visits = venueMeasurement(traffic, floor, room);
+    const count = value => value === null ? '–' : numbers.format(value);
+    byId('room-visits').textContent = `Heute ${count(visits.today)} · Gestern ${count(visits.yesterday)}`;
   }
   byId('room-cinema-row').hidden = room.type !== 'cinema';
   if (room.type === 'cinema') {
@@ -540,13 +648,30 @@ grid.addEventListener('keydown', event => {
   const direction = directions[event.key];
   if (!cell || !direction) return;
   event.preventDefault();
-  setFocus(Number(cell.dataset.floor) + direction[0], Number(cell.dataset.column) + direction[1]);
+  const floor = Number(cell.dataset.floor) + direction[0];
+  setFocus(floor || direction[0], Number(cell.dataset.column) + direction[1]);
 });
 grid.addEventListener('click', event => {
   const cell = event.target.closest('.cell');
   if (!cell) return;
   setFocus(Number(cell.dataset.floor), Number(cell.dataset.column));
   const { floor, column } = focusCell;
+  if (heatmapMode.value !== 'normal') {
+    if (roomAt(state, floor, column)) {
+      updateRoomDetails();
+      roomSheet.showModal();
+    }
+    return;
+  }
+  if (selected === 'shaft') {
+    const result = moveShaft(state, column);
+    if (!result) selected = null;
+    if (finishAction(result, 'Aufzugsschacht versetzt.')) {
+      drawTower();
+      getCell(floor, column).focus({ preventScroll: true });
+    }
+    return;
+  }
   if (selected !== 'demolish' && roomAt(state, floor, column)) {
     updateRoomDetails();
     roomSheet.showModal();
@@ -561,15 +686,37 @@ grid.addEventListener('click', event => {
   let success = '';
   if (!result) {
     const refund = state.lastDemolition?.refund;
-    success = demolished ? (refund ? `Etage ${floor}: Abrissgutschrift +${money(refund)}.` :
-      `Etage ${floor}: Eigentumswohnung ohne Gutschrift abgerissen.`) :
-      `${ROOM_TYPES[selected].name} in Etage ${floor} eröffnet.`;
+    success = demolished ? (refund ? `${floorLabel(floor)}: Abrissgutschrift +${money(refund)}.` :
+      `${floorLabel(floor)}: Eigentumswohnung ohne Gutschrift abgerissen.`) :
+      `${ROOM_TYPES[selected].name} ${floor < 0 ? 'im' : 'in'} ${floorLabel(floor)} eröffnet.`;
   }
   if (demolished && !result) selected = null;
   if (finishAction(result, success)) {
     drawTower();
     getCell(floor, column).focus({ preventScroll: true });
   }
+});
+function changeLayout(result, success, floor) {
+  const feedback = byId('layout-feedback');
+  feedback.textContent = result;
+  feedback.hidden = !result;
+  if (!finishAction(result, success)) return false;
+  drawTower();
+  if (floor !== undefined) jumpToFloor(floor);
+  return true;
+}
+
+byId('extend-west').addEventListener('click', () => {
+  if (changeLayout(extendWidth(state, 'west'), 'Links ein Baufeld ergänzt.')) viewport.scrollLeft = 0;
+});
+byId('extend-east').addEventListener('click', () => {
+  if (changeLayout(extendWidth(state, 'east'), 'Rechts ein Baufeld ergänzt.')) viewport.scrollLeft = viewport.scrollWidth;
+});
+byId('dig-basement').addEventListener('click', () => changeLayout(digBasement(state), 'Untergeschoss gebaut.', bottomFloor(state)));
+byId('move-shaft').addEventListener('click', () => {
+  selectTool(selected === 'shaft' ? null : 'shaft');
+  viewport.scrollIntoView({ block: 'nearest' });
+  viewport.focus({ preventScroll: true });
 });
 byId('floor-build').addEventListener('click', addFloor);
 byId('express-build').addEventListener('click', () => {
@@ -595,7 +742,7 @@ byId('undo-demolition').addEventListener('click', () => {
   if (!state.lastDemolition) return;
   const { floor, room } = state.lastDemolition;
   const result = undoDemolition(state);
-  if (finishAction(result, `${ROOM_TYPES[room.type].name} in Etage ${floor} wiederhergestellt.`)) {
+  if (finishAction(result, `${ROOM_TYPES[room.type].name} · ${floorLabel(floor)} wiederhergestellt.`)) {
     focusCell = { floor, column: room.start };
     drawTower();
     getCell(floor, room.start).focus();
@@ -617,10 +764,10 @@ function handleTrafficEvents() {
     }
     const name = ROOM_TYPES[kind].name;
     if (type === 'warning') {
-      appendEvent(state, `${name} in Etage ${floor}: Mieter drohen mit dem Auszug.`);
-      announce(`${name} in Etage ${floor}: Mieter drohen mit dem Auszug. Baue mehr Aufzüge.`, true);
+      appendEvent(state, `${name} · ${floorLabel(floor)}: Mieter drohen mit dem Auszug.`);
+      announce(`${name} · ${floorLabel(floor)}: Mieter drohen mit dem Auszug. Baue mehr Aufzüge.`, true);
     } else if (!evictRoom(state, floor, start)) {
-      announce(`${name} in Etage ${floor} geräumt: Die Mieter sind wegen des Aufzugs ausgezogen.`, true);
+      announce(`${name} · ${floorLabel(floor)} geräumt: Die Mieter sind wegen des Aufzugs ausgezogen.`, true);
       rebuilt = true;
     }
   }
@@ -651,8 +798,8 @@ function advanceClock() {
 // Kabinen bewegen sich zwischen den sichtbaren Etagenböden.
 function surface(floor) {
   const low = Math.floor(floor);
-  const bottom = landings[low];
-  return bottom + ((landings[low + 1] ?? bottom) - bottom) * (floor - low);
+  const bottom = landings.get(low);
+  return bottom + ((landings.get(low + 1) ?? bottom) - bottom) * (floor - low);
 }
 
 function drawResident(person, view, elapsed, snap) {
@@ -674,7 +821,7 @@ function drawResident(person, view, elapsed, snap) {
     motion.gait = (motion.gait + elapsed) % (4 * WALK_FRAME_MS);
   } else motion.x = target;
 
-  element.style.left = `${((motion.x + .5) / COLUMNS * 100).toFixed(2)}%`;
+  element.style.left = `${((motion.x - leftColumn(state) + .5) / (rightColumn(state) - leftColumn(state)) * 100).toFixed(2)}%`;
   element.style.bottom = `${surface(person.floor)}px`;
   element.style.setProperty('--direction', motion.direction);
   element.style.setProperty('--frame', walking ? 1 + Math.floor(motion.gait / WALK_FRAME_MS) : waiting ? 5 : 0);
@@ -751,13 +898,14 @@ function updateTrafficInfo() {
   byId('give-ups').textContent = `${info.giveUps} Pers.`;
   byId('stairs').textContent = numbers.format(info.stairs);
   const atRisk = Object.keys(traffic.strikes).length;
-  const hasVenues = state.floors.some(floor => floor.some(room => ROOM_TYPES[room.type].visitors));
+  const hasVenues = allFloors(state).some(([, floor]) => floor.some(room => ROOM_TYPES[room.type].visitors));
   byId('venue-demand').textContent = hasVenues ? `${Math.round(venueDemand(state) * 100)} %` : '–';
   byId('at-risk').textContent = atRisk ? `${atRisk} Räume` : 'keine';
   byId('at-risk').classList.toggle('warning', atRisk > 0);
   byId('wait-avg').textContent = info.boardings ? `${minutes.format(info.avgWaitMinutes)} min` : '–';
   byId('in-tower').textContent = `${(info.states.idle ?? 0) + (info.states.walking ?? 0) + waiting + (info.states.riding ?? 0)} Pers.`;
   updateFloorTraffic();
+  if (heatmapMode.value === 'presence' || heatmapMode.value === 'visits') refreshHeatmap();
   if (roomSheet.open) updateRoomDetails();
 }
 
@@ -882,4 +1030,5 @@ save();
 updateTrafficInfo();
 if (document.hidden) suspendClock();
 requestAnimationFrame(frame);
-viewport.scrollTop = viewport.scrollHeight;
+if (bottomFloor(state)) jumpToFloor(0);
+else viewport.scrollTop = viewport.scrollHeight;

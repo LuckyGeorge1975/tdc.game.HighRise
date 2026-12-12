@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
+  extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
   upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS,
 } from '../game/simulation.js';
@@ -541,4 +542,40 @@ test('Ein Einbruch kostet zu Tagesbeginn Geld und steht in der Chronik, mit Sich
   guarded.hour = day * 24 - 1;
   advanceHour(guarded, { waiting: 0, meanPeak: 100, reliability: 1 });
   assert.match(guarded.history.map(entry => entry.message).join(), /Sicherheitsdienst/);
+});
+
+test('Breite, Untergeschosse und Schacht bleiben nach dem Speichern nutzbar', () => {
+  const state = { ...newGame(), cash: 100000, milestone: 4 };
+  assert.equal(extendWidth(state, 'west'), '');
+  assert.equal(extendWidth(state, 'east'), '');
+  assert.equal(digBasement(state), '');
+  assert.ok(buildRoom(state, 'flat', -1, -1));
+  assert.equal(buildRoom(state, 'cafe', -1, -1), '');
+  assert.equal(buildRoom(state, 'shop', 1, 11), '');
+  assert.ok(moveShaft(state, 0), 'Der Schacht kollidiert mit Räumen auf anderen Etagen');
+  assert.equal(moveShaft(state, 3), '');
+  assert.equal(buildRoom(state, 'shop', 2, 4), '', 'Der alte Schacht ist wieder bebaubar');
+  assert.ok(buildRoom(state, 'shop', -1, 3));
+  assert.equal(demolishRoom(state, -1, -1), '');
+  const loaded = loadGame(JSON.stringify(state));
+  assert.deepEqual([leftColumn(loaded), rightColumn(loaded), bottomFloor(loaded), shaftColumn(loaded)], [-1, 13, -1, 3]);
+  assert.equal(undoDemolition(loaded), '');
+  assert.equal(roomAt(loaded, -1, -1).type, 'cafe');
+  assert.equal(roomAt(loaded, 1, 12).type, 'shop');
+});
+
+test('Raumbeiträge inklusive Untergeschoss erklären das laufende Turmergebnis', () => {
+  const state = { ...newGame(), cash: 100000, milestone: 4 };
+  assert.equal(digBasement(state), '');
+  assert.equal(buildRoom(state, 'security', -1, 0), '');
+  assert.equal(buildRoom(state, 'cafe', -1, 6), '');
+  const rooms = roomEconomy(state, .9, { '-1:6.5': .5 });
+  const security = rooms.find(row => row.room.type === 'security');
+  const cafe = rooms.find(row => row.room.type === 'cafe');
+  assert.equal(security.net, -ROOM_TYPES.security.upkeep);
+  assert.equal(cafe.estimated, false);
+  assert.equal(roomEconomy(state).find(row => row.room.type === 'cafe').estimated, true);
+  const structural = (state.floors.length + 1) * 3 + state.lift * 4;
+  assert.equal(Math.round(rooms.reduce((sum, row) => sum + row.net, 0)) - structural,
+    hourlyNet(state, .9, { '-1:6.5': .5 }));
 });

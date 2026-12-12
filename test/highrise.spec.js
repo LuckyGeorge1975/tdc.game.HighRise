@@ -312,7 +312,7 @@ test('Raumdetails sind per Touch erreichbar und erhalten das gewählte Bauwerkze
     await expect(details.locator('#room-rent')).toHaveText('26 €/h');
     await expect(details.locator('#room-forecast')).toHaveText('26 €/h');
     await expect(details.locator('#room-warning')).toContainText('2 von 3 Verwarnungen');
-    await expect(details.locator('#room-visits')).toHaveText('0 heute · 0 gestern');
+    await expect(details.locator('#room-visits')).toHaveText('Heute – · Gestern –');
     await details.getByRole('button', { name: 'Raumdetails schließen' }).tap();
     await expect(room).toBeFocused();
     await expect(page.locator('#current-tool')).toContainText('Büro');
@@ -609,4 +609,82 @@ test('Einstellungen sind auf schmalen Bildschirmen über die Spielhilfe erreichb
   await expect(dialog).toBeVisible();
   await expect(page.locator('#help')).not.toHaveAttribute('open', '');
   await expect(dialog.getByLabel('Einnahmen-Faktor')).toBeVisible();
+});
+
+test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
+  test.use({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
+
+  test('Erweitern, Schacht versetzen und im Untergeschoss bauen', async ({ page }) => {
+    const saved = { ...newGame(), cash: 100000, speed: 0 };
+    await page.addInitScript(game => {
+      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', JSON.stringify(game));
+    }, saved);
+    await page.goto('./');
+    await page.getByText('Grundriss erweitern', { exact: true }).tap();
+    await page.locator('#extend-west').tap();
+    await page.locator('#extend-east').tap();
+    await page.locator('#dig-basement').tap();
+    await expect(page.locator('#layout-summary')).toHaveText('14 Felder breit · 1 Untergeschoss');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
+    await page.locator('#move-shaft').tap();
+    await page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, freies Feld' }).tap();
+    await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Aufzug' })).toBeVisible();
+    await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
+    await page.getByRole('button', { name: /^Laden / }).tap();
+    await page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, freies Feld' }).tap();
+    await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, Laden' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Aufzug' })).toBeVisible();
+    await page.getByLabel('Etage im Turm wählen').selectOption({ label: 'Untergeschoss 1' });
+    await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, Laden' })).toBeInViewport();
+  });
+
+  test('Ertrag, Besuche und Anwesenheit bleiben per Touch lesbar und öffnen Raumdetails', async ({ page }) => {
+    const saved = {
+      ...newGame(), milestone: 4, hour: 51, speed: 0, west: 1,
+      basements: [[{ type: 'cafe', start: -1 }, { type: 'shop', start: 6 }, { type: 'restaurant', start: 9 }]],
+      floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }],
+        [{ type: 'security', start: 0 }, { type: 'office', start: 6 }]],
+    };
+    const traffic = createTraffic(saved, { minute: saved.hour * 60 });
+    traffic.lastDay = { ...traffic.day, visits: { '-1:-0.5': 18 } };
+    Object.assign(traffic.visitStarted, { '-1:-0.5': 0, '-1:6.5': 0 });
+    traffic.visitAvg['-1:-0.5'] = 18;
+    await page.addInitScript(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), { ...saved, traffic });
+    await page.goto('./');
+    const mode = page.getByLabel('Ansicht', { exact: true });
+    const room = type => page.locator(`#tower-level--1 .room.${type}`);
+    const value = type => room(type).locator('.heatmap-value');
+    const close = () => page.getByRole('button', { name: 'Raumdetails schließen' }).tap();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
+
+    await page.locator('#demolish').tap();
+    await mode.selectOption({ label: 'Besuche' });
+    await expect(page.getByLabel('Zeitraum')).toHaveValue('yesterday');
+    await expect(value('cafe')).toHaveText('18');
+    await expect(room('cafe')).toHaveAttribute('data-heat', 'high');
+    await expect(value('shop')).toHaveText('0');
+    await expect(room('shop')).toHaveAttribute('data-heat', 'zero');
+    await expect(room('restaurant')).toHaveAttribute('data-heat', 'missing');
+    await page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Café' }).tap();
+    await expect(page.locator('#room-heatmap-value')).toHaveText('18 Besuche');
+    await expect(page.locator('#room-heatmap-label')).toContainText('Richtwert 16/Tag');
+    await close();
+    await expect(room('cafe')).toBeVisible();
+    await page.getByLabel('Zeitraum').selectOption({ label: 'Heute' });
+    await expect(value('cafe')).toHaveText('0');
+
+    await mode.selectOption({ label: 'Ertrag' });
+    await expect(page.locator('.room.security')).toHaveAttribute('data-heat', 'loss');
+    await expect(page.locator('.room.security .heatmap-value')).toHaveText('-8');
+    await expect(value('cafe')).toHaveText(/^\+?\d/);
+    await page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Café' }).tap();
+    await expect(page.locator('#room-heatmap-value')).toContainText('€/h');
+    await close();
+    await mode.selectOption({ label: 'Anwesenheit' });
+    await expect(page.locator('#tower-level-1 .room.flat .heatmap-value')).toHaveText(/\d+\/5/);
+    await mode.selectOption({ label: 'Normal' });
+    await expect(value('cafe')).toBeHidden();
+    await expect(page.locator('#tower-actions')).toBeVisible();
+  });
 });
