@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, venueKey, roomCenter,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, venueKey, roomCenter, dayEvent, DAY_EVENTS,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -339,5 +339,59 @@ test('Das Endziel verlangt einen dichten Turm und Spielstände mit vier Zielen l
   old.milestone = GOALS.length;
   assert.equal(loadGame(JSON.stringify(old)).milestone, GOALS.length);
   old.milestone = GOALS.length + 1;
+  assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
+});
+
+function eventTower() {
+  const state = newGame();
+  state.cash = 1e9;
+  state.milestone = 4;
+  while (state.floors.length < 5) buildFloor(state);
+  for (let floor = 1; floor < 5; floor++) {
+    state.floors[floor] = [];
+    for (const [type, column] of [['office', 0], ['flat', 9], ['cafe', 6], ['hotel', 6]]) buildRoom(state, type, floor, column);
+  }
+  return state;
+}
+
+test('Tagesereignisse sind reproduzierbar, ruhen die ersten Tage und betreffen nur passende Räume', () => {
+  const state = eventTower();
+  const days = Array.from({ length: 200 }, (_, day) => dayEvent(state, day));
+  assert.deepEqual(days.slice(0, 2), [null, null]);
+  assert.deepEqual(days, Array.from({ length: 200 }, (_, day) => dayEvent(state, day)));
+  const withEvent = days.filter(Boolean);
+  assert.ok(withEvent.length > 40 && withEvent.length < 90, String(withEvent.length));
+  assert.equal(new Set(withEvent.map(event => event.id)).size, DAY_EVENTS.length);
+
+  const day = days.findIndex(event => event?.id === 'slump');
+  state.hour = day * 24 + 12;
+  const slump = hourlyNet(state);
+  state.dayEvents = false;
+  assert.ok(slump < hourlyNet(state));
+  state.dayEvents = true;
+  state.floors = state.floors.map(floor => floor.filter(room => room.type !== 'office'));
+  assert.equal(dayEvent(state, day), null);     // ohne Büros gibt es keine Flaute
+});
+
+test('Ein Ereignis wird zu Tagesbeginn in der Chronik gemeldet', () => {
+  const state = eventTower();
+  const day = Array.from({ length: 100 }, (_, index) => index).find(index => dayEvent(state, index));
+  state.hour = day * 24 - 1;
+  advanceHour(state);
+  const event = dayEvent(state, day);
+  assert.ok(state.history.some(entry => entry.message.startsWith(event.title)));
+  state.dayEvents = false;
+  state.hour = day * 24 - 1;
+  advanceHour(state);
+  assert.match(state.history[0].message, /^Tag \d+ beginnt\./);
+});
+
+test('Das Ereignisfeld ist optional beim Laden und muss ein Wahrheitswert sein', () => {
+  const old = newGame();
+  delete old.dayEvents;
+  assert.equal(loadGame(JSON.stringify(old)).dayEvents, true);
+  old.dayEvents = false;
+  assert.equal(loadGame(JSON.stringify(old)).dayEvents, false);
+  old.dayEvents = 'ja';
   assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
 });

@@ -42,6 +42,9 @@ Richtwerte (Seed 1, 3 Räume je Etage): 8 Etagen mit 1 Kabine laufen ruhig, 12 E
 8. **Mobile Ansicht:** Das Layout wurde bei 320 und 390 Pixeln geprüft. Die animierten Figuren sind klein. Im Aufzugsverkehr stehen pro Etage die Wartenden, ihre Ziele und die längste aktuelle Wartezeit.
 9. **Barrierefreiheit:** Die Personen-Ebene ist `aria-hidden`. Die Verkehrskennzahlen stehen im Panel „Aufzugsverkehr“. Bei reduzierter Bewegung springen die Figuren und Kabinen zwischen ihrer Position pro Tick.
 
+## Tagesereignisse
+`dayEvent(state, day)` in `simulation.js`: ab Tag 3 bringt etwa jeder dritte Tag eine Besonderheit (`DAY_EVENTS`: Messe, Straßenfest, Konjunkturflaute, Wohnungsmangel), die die Miete einzelner Raumarten um Faktoren ändert. Die Auswahl hängt nur von der Tagesnummer ab (Hash, kein Zufallszustand im Spielstand) und gilt nur, wenn der Turm eine betroffene Raumart hat. `hourlyNet` rechnet mit dem Faktor, `advanceHour` meldet das Ereignis zu Tagesbeginn in der Chronik. Über ein Jahr liegt der Durchschnitt etwa 2 % über dem ereignislosen Netto. `state.dayEvents = false` schaltet sie ab (Tests mit exakten Einnahmen). Offen (UI): Das heutige Ereignis steht nur in der Chronik, nicht dauerhaft in der Kopfzeile; dafür gibt es `dayEvent(state)`.
+
 ## Konventionen
 - Neue Logik gehört in `simulation.js` oder `traffic.js` und bekommt einen Test. Keine DOM-Zugriffe dort.
 - Zufall nur über `random(t)` in `traffic.js`, damit Tests mit festem Seed reproduzierbar bleiben.
