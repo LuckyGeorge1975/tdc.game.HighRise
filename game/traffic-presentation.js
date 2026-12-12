@@ -7,9 +7,14 @@ const DOOR_HOLD_MS = 65;
 const CAR_MS_PER_FLOOR = 210;
 
 function personX(person, traffic, queueIndex) {
-  if (person.state === 'waiting') return Math.max(0, SHAFT - 0.7 - 0.25 * queueIndex);
+  const shaft = traffic.shaft ?? SHAFT;
+  const leftColumn = traffic.left ?? 0;
+  if (person.state === 'waiting') {
+    const distance = 0.7 + 0.25 * queueIndex;
+    return shaft === leftColumn ? shaft + Math.min(1.7, distance) : Math.max(leftColumn, shaft - distance);
+  }
   if (person.state === 'walking') {
-    const target = person.stage === 'toShaft' ? SHAFT : person.leg.x;
+    const target = person.stage === 'toShaft' ? shaft : person.leg.x;
     const left = Math.min(Math.abs(person.x - target), person.timer * traffic.config.cellsPerTick);
     return target - Math.sign(target - person.x) * left;
   }

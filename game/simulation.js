@@ -1,5 +1,23 @@
 export const COLUMNS = 12;
 export const SHAFT = 5;
+export const MAX_WINGS = 4;
+export const WING_COST = 3000;
+export const MAX_BASEMENTS = 3;
+export const BASEMENT_COST = 7000;
+export const SHAFT_MOVE_COST = 4000;
+export const BASEMENT_TYPES = ['shop', 'cafe', 'restaurant', 'cinema', 'security', 'housekeeping'];
+export const shaftColumn = state => state.shaft ?? SHAFT;
+export const leftColumn = state => -(state.west ?? 0);
+export const rightColumn = state => COLUMNS + (state.east ?? 0);
+export const bottomFloor = state => -(state.basements?.length ?? 0);
+export const floorName = floor => floor < 0 ? `Untergeschoss ${-floor}` : floor === 0 ? 'Erdgeschoss' : `Etage ${floor}`;
+export const floorRooms = (state, floor) => floor < 0 ? state.basements?.[-floor - 1] : state.floors[floor];
+export function allFloors(state) {
+  const floors = [];
+  for (let floor = bottomFloor(state); floor < state.floors.length; floor++) floors.push([floor, floorRooms(state, floor)]);
+  return floors;
+}
+const allRooms = state => allFloors(state).flatMap(([, rooms]) => rooms);
 export const MAX_FLOORS = 16;
 export const FLOOR_COST = 6000;
 export const LIFT_COST = 9000;
@@ -10,7 +28,7 @@ export const EXPRESS_COST = EXPRESS_COSTS[0];
 export const EXPRESS_MIN_FLOORS = 8;
 // Der Schnellaufzug hält nur im Erdgeschoss und in jeder vierten Etage (Sky-Lobbys).
 export const EXPRESS_EVERY = 4;
-export const isExpressStop = floor => floor % EXPRESS_EVERY === 0;
+export const isExpressStop = floor => floor >= 0 && floor % EXPRESS_EVERY === 0;
 export const ROOM_TYPES = {
   office: { name: 'Büro', width: 3, cost: 4500, income: 36, people: 8, icon: 'office', tag: 'Arbeit', available: 1 },
   flat: { name: 'Wohnung', width: 3, cost: 3800, income: 28, people: 5, icon: 'flat', tag: 'Wohnen', available: 1 },
@@ -43,7 +61,7 @@ export const condoPrice = (state, multiplier = 1) =>
 export function venueDemand(state, plannedType) {
   let supply = 0;
   let capacity = 0;
-  const rooms = state.floors.flat();
+  const rooms = allRooms(state);
   if (plannedType) rooms.push({ type: plannedType });
   for (const room of rooms) {
     const info = ROOM_TYPES[room.type];
@@ -62,7 +80,7 @@ export const venueKey = (floor, room) => `${floor}:${roomCenter(room)}`;
 export const HOTELS_PER_HOUSEKEEPING = 4;
 export const HOTEL_MIN_SERVICE = 0.6;
 export function serviceCoverage(state) {
-  const rooms = state.floors.flat();
+  const rooms = allRooms(state);
   const hotels = rooms.filter(room => room.type === 'hotel').length;
   const keepers = rooms.filter(room => room.type === 'housekeeping').length;
   return hotels ? Math.min(1, keepers * HOTELS_PER_HOUSEKEEPING / hotels) : 1;
@@ -99,7 +117,7 @@ export function newGame() {
 }
 
 export function population(state) {
-  return state.floors.flat().reduce((total, room) => total + ROOM_TYPES[room.type].people, 0);
+  return allRooms(state).reduce((total, room) => total + ROOM_TYPES[room.type].people, 0);
 }
 
 // Sterne-Wertung: Prestige des Turms. Jeder Stern bringt +4 % auf positive Stundenerträge.
@@ -117,6 +135,8 @@ export function starRating(state) {
     state.satisfaction >= level.satisfaction).length;
 }
 export const starBonus = stars => 1 + STAR_BONUS * stars;
+export const adjustedHourlyNet = (net, stars, multiplier = 1) =>
+  net > 0 ? Math.round(net * multiplier * starBonus(stars)) : net;
 
 export function appendEvent(state, message) {
   state.history.unshift({ hour: state.hour, message });
@@ -124,7 +144,7 @@ export function appendEvent(state, message) {
 }
 
 export function roomAt(state, floor, column) {
-  return state.floors[floor]?.find(room => column >= room.start && column < room.start + ROOM_TYPES[room.type].width);
+  return floorRooms(state, floor)?.find(room => column >= room.start && column < room.start + ROOM_TYPES[room.type].width);
 }
 
 export function roomProblem(state, type, floor, column) {
@@ -132,6 +152,7 @@ export function roomProblem(state, type, floor, column) {
   const room = ROOM_TYPES[type];
   if (state.milestone + 1 < room.available) return `Schließe zuerst das Stadtziel „${GOALS[room.available - 2].title}“ ab.`;
   if (room.minFloor && floor < room.minFloor) return `${room.name}s gibt es erst ab Etage ${room.minFloor}.`;
+  if (floor < 0 && !BASEMENT_TYPES.includes(type)) return 'Im Untergeschoss sind Handel, Gastronomie, Kino und Service möglich.';
   const problem = placementProblem(state, room.width, floor, column);
   if (problem) return problem;
   if (state.cash < room.cost) return 'Das Baubudget reicht nicht aus.';
@@ -140,10 +161,10 @@ export function roomProblem(state, type, floor, column) {
 
 function placementProblem(state, width, floor, column) {
   if (floor === 0) return 'Das Erdgeschoss bleibt der Empfang.';
-  if (!state.floors[floor]) return 'Baue zuerst ein Stockwerk.';
-  if (column < 0 || column + width > COLUMNS) return 'Hier ist der Raum zu breit.';
+  if (!floorRooms(state, floor)) return 'Baue zuerst ein Stockwerk.';
+  if (column < leftColumn(state) || column + width > rightColumn(state)) return 'Hier ist der Raum zu breit.';
   for (let cell = column; cell < column + width; cell++) {
-    if (cell === SHAFT) return 'Der Aufzugsschacht muss frei bleiben.';
+    if (cell === shaftColumn(state)) return 'Der Aufzugsschacht muss frei bleiben.';
     if (roomAt(state, floor, cell)) return 'Dieser Bereich ist bereits bebaut.';
   }
   return '';
@@ -153,8 +174,8 @@ export function buildRoom(state, type, floor, column) {
   const problem = roomProblem(state, type, floor, column);
   if (problem) return problem;
   state.cash -= ROOM_TYPES[type].cost;
-  state.floors[floor].push(type === 'condo' ? { type, start: column, since: state.hour } : { type, start: column });
-  appendEvent(state, `${ROOM_TYPES[type].name} in Etage ${floor} eröffnet.`);
+  floorRooms(state, floor).push(type === 'condo' ? { type, start: column, since: state.hour } : { type, start: column });
+  appendEvent(state, `${ROOM_TYPES[type].name} · ${floorName(floor)} eröffnet.`);
   if (type === 'hotel' && serviceCoverage(state) < 1) {
     appendEvent(state, `Hotels brauchen Hausmeister: Ein Hausmeisterraum betreut ${HOTELS_PER_HOUSEKEEPING} Hotels, sonst sinkt die Hotelmiete bis auf ${HOTEL_MIN_SERVICE * 100} %.`);
   }
@@ -164,13 +185,14 @@ export function buildRoom(state, type, floor, column) {
 export function demolishRoom(state, floor, column) {
   const room = roomAt(state, floor, column);
   if (!room) return 'Wähle einen bestehenden Raum für den Abriss.';
-  state.floors[floor] = state.floors[floor].filter(candidate => candidate !== room);
+  const rooms = floorRooms(state, floor);
+  rooms.splice(rooms.indexOf(room), 1);
   const key = `${floor}:${room.start}`;
   const refund = room.soldAt === undefined ? Math.floor(ROOM_TYPES[room.type].cost / 2) : 0;   // Verkaufte Wohnungen gehören den Käufern
   state.cash += refund;
   state.lastDemolition = { floor, room, strikes: state.strikes[key] ?? 0, refund };
   delete state.strikes[key];
-  appendEvent(state, `${ROOM_TYPES[room.type].name} in Etage ${floor} abgerissen.`);
+  appendEvent(state, `${ROOM_TYPES[room.type].name} · ${floorName(floor)} abgerissen.`);
   return '';
 }
 
@@ -182,18 +204,19 @@ export function undoDemolition(state) {
   if (placementProblem(state, info.width, floor, room.start)) return 'Der frühere Platz ist inzwischen bebaut.';
   if (refund > 0 && state.cash < refund) return 'Das Budget reicht für die Rückzahlung der Abrissgutschrift nicht aus.';
   state.cash -= refund;
-  state.floors[floor].push(room);
+  floorRooms(state, floor).push(room);
   if (demolition.strikes) state.strikes[`${floor}:${room.start}`] = demolition.strikes;
   delete state.lastDemolition;
-  appendEvent(state, `${info.name} in Etage ${floor} wiederhergestellt.`);
+  appendEvent(state, `${info.name} · ${floorName(floor)} wiederhergestellt.`);
   return '';
 }
 
 export function evictRoom(state, floor, column) {
   const room = roomAt(state, floor, column);
   if (!room) return 'Hier wohnt niemand.';
-  state.floors[floor] = state.floors[floor].filter(candidate => candidate !== room);
-  appendEvent(state, `${ROOM_TYPES[room.type].name} in Etage ${floor}: Mieter ziehen aus.`);
+  const rooms = floorRooms(state, floor);
+  rooms.splice(rooms.indexOf(room), 1);
+  appendEvent(state, `${ROOM_TYPES[room.type].name} · ${floorName(floor)}: Mieter ziehen aus.`);
   return '';
 }
 
@@ -203,6 +226,42 @@ export function buildFloor(state) {
   state.cash -= FLOOR_COST;
   state.floors.push([]);
   appendEvent(state, `Etage ${state.floors.length - 1} gebaut.`);
+  return '';
+}
+
+export function extendWidth(state, side) {
+  if (side !== 'west' && side !== 'east') return 'Wähle die linke oder rechte Turmseite.';
+  if ((state[side] ?? 0) >= MAX_WINGS) return 'Diese Turmseite ist bereits vollständig ausgebaut.';
+  if (state.cash < WING_COST) return 'Das Baubudget reicht nicht aus.';
+  state.cash -= WING_COST;
+  state[side] = (state[side] ?? 0) + 1;
+  appendEvent(state, `Der Turm wurde ${side === 'west' ? 'links' : 'rechts'} erweitert.`);
+  return '';
+}
+
+export function digBasement(state) {
+  if (-bottomFloor(state) >= MAX_BASEMENTS) return 'Die maximale Kellertiefe ist erreicht.';
+  if (state.cash < BASEMENT_COST) return 'Das Baubudget reicht nicht aus.';
+  state.cash -= BASEMENT_COST;
+  (state.basements ??= []).push([]);
+  appendEvent(state, `${floorName(bottomFloor(state))} gebaut.`);
+  return '';
+}
+
+export function shaftProblem(state, column) {
+  if (!Number.isInteger(column) || column < leftColumn(state) || column >= rightColumn(state)) return 'Wähle eine Spalte im Turm.';
+  if (column === shaftColumn(state)) return 'Hier steht der Schacht bereits.';
+  if (allFloors(state).some(([floor]) => roomAt(state, floor, column))) return 'Die Spalte muss auf allen Etagen frei sein.';
+  if (state.cash < SHAFT_MOVE_COST) return 'Das Baubudget reicht nicht aus.';
+  return '';
+}
+
+export function moveShaft(state, column) {
+  const problem = shaftProblem(state, column);
+  if (problem) return problem;
+  state.cash -= SHAFT_MOVE_COST;
+  state.shaft = column;
+  appendEvent(state, 'Der Aufzugsschacht wurde versetzt.');
   return '';
 }
 
@@ -252,7 +311,7 @@ export function dayEvent(state, day = Math.floor(state.hour / 24)) {
   const hash = dayHash(day);
   if (hash % 100 >= 33) return null;
   const event = DAY_EVENTS[Math.floor(hash / 100) % DAY_EVENTS.length];
-  const types = new Set(state.floors.flat().map(room => room.type));
+  const types = new Set(allRooms(state).map(room => room.type));
   return Object.keys(event.factor).some(type => types.has(type)) ? event : null;
 }
 
@@ -277,13 +336,13 @@ export const BURGLARY_LOSS_PER_ROOM = 400;
 export const BURGLARY_MAX_LOSS = 8000;
 const BURGLARY_TARGETS = ['office', 'shop', 'cafe', 'restaurant', 'hotel', 'cinema'];
 export function securityCoverage(state) {
-  const keepers = state.floors.flat().filter(room => room.type === 'security').length;
-  return Math.min(1, keepers * SECURITY_FLOORS / Math.max(1, state.floors.length - 1));
+  const keepers = allRooms(state).filter(room => room.type === 'security').length;
+  return Math.min(1, keepers * SECURITY_FLOORS / Math.max(1, state.floors.length - 1 - bottomFloor(state)));
 }
 // Schaden eines Einbruchs an diesem Tag (0 = kein Einbruch) und ob er verhindert wurde.
 export function burglary(state, day = Math.floor(state.hour / 24)) {
   if (state.dayEvents === false || day < 3 || dayHash(day * 31 + 7) % 100 >= 10) return null;
-  const targets = state.floors.flat().filter(room => BURGLARY_TARGETS.includes(room.type)).length;
+  const targets = allRooms(state).filter(room => BURGLARY_TARGETS.includes(room.type)).length;
   if (!targets) return null;
   const damage = Math.min(BURGLARY_MAX_LOSS, targets * BURGLARY_LOSS_PER_ROOM);
   const coverage = securityCoverage(state);
@@ -292,29 +351,39 @@ export function burglary(state, day = Math.floor(state.hour / 24)) {
 
 // venueFill (optional): gemessene Auslastung je Lokal (0 bis 1, Schlüssel `venueKey`) aus dem Verkehr.
 // Lokale ohne Messwert (noch keine Besuchsdaten) rechnen mit der Erwartung `venueDemand`.
-export function hourlyNet(state, reliability = 1, venueFill) {
+export function roomEconomy(state, reliability = 1, venueFill) {
   const demand = venueDemand(state);
   const event = dayEvent(state);
   const hotelService = hotelServiceFactor(serviceCoverage(state));
+  const reputation = 0.55 + state.satisfaction / 200;
+  return allFloors(state).flatMap(([floor, rooms]) => rooms.map(room => {
+    const info = ROOM_TYPES[room.type];
+    const measured = info.visitors ? venueFill?.[venueKey(floor, room)] : undefined;
+    const rawRent = (room.soldAt === undefined ? info.income : info.soldIncome ?? info.income) *
+      (event?.factor[room.type] ?? 1) * (room.type === 'penthouse' ? penthouseFactor(state.satisfaction) : 1) *
+      (room.type === 'hotel' ? hotelService : 1) *
+      (info.visitors ? measured ?? demand : 1);
+    const upkeep = info.upkeep ?? 0;
+    return { floor, room, rawRent, upkeep, net: rawRent * reliability * reputation - upkeep,
+      estimated: Boolean(info.visitors) && measured === undefined };
+  }));
+}
+
+export function hourlyNet(state, reliability = 1, venueFill) {
   let rent = 0;
   let upkeep = 0;
-  state.floors.forEach((floor, level) => {
-    for (const room of floor) {
-      const info = ROOM_TYPES[room.type];
-      upkeep += info.upkeep ?? 0;
-      rent += (room.soldAt === undefined ? info.income : info.soldIncome ?? info.income) * (event?.factor[room.type] ?? 1) *
-        (room.type === 'penthouse' ? penthouseFactor(state.satisfaction) : 1) * (room.type === 'hotel' ? hotelService : 1) *
-        (info.visitors ? venueFill?.[venueKey(level, room)] ?? demand : 1);
-    }
-  });
+  for (const room of roomEconomy(state, reliability, venueFill)) {
+    rent += room.rawRent;
+    upkeep += room.upkeep;
+  }
   return Math.round(rent * reliability * (0.55 + state.satisfaction / 200)) -
-    (state.floors.length * 3 + state.lift * 4 + state.express * 6 + upkeep);
+    ((state.floors.length - bottomFloor(state)) * 3 + state.lift * 4 + state.express * 6 + upkeep);
 }
 
 // Verkauft Eigentumswohnungen, die lange genug fertig sind, solange der Turm einen guten Ruf hat.
 function sellCondos(state, reliability, multiplier = 1) {
   if (state.satisfaction < CONDO_MIN_SATISFACTION || reliability < CONDO_MIN_RELIABILITY) return;
-  state.floors.forEach((floor, level) => {
+  for (const [level, floor] of allFloors(state)) {
     for (const room of floor) {
       if (room.type !== 'condo' || room.soldAt !== undefined || state.hour - (room.since ?? state.hour) < CONDO_SALE_HOURS) continue;
       const price = condoPrice(state, multiplier);
@@ -323,7 +392,7 @@ function sellCondos(state, reliability, multiplier = 1) {
       state.cash += price;
       appendEvent(state, `Eigentumswohnung in Etage ${level} verkauft: +${price.toLocaleString('de-DE')} €`);
     }
-  });
+  }
 }
 
 // live (optional): { waiting, meanPeak, reliability } aus der Verkehrssimulation (traffic.js).
@@ -334,7 +403,7 @@ export function advanceHour(state, live, options = {}) {
   state.hour++;
   const clock = state.hour % 24;
   const people = population(state);
-  const cafes = state.floors.flat().filter(room => AMENITIES.includes(room.type)).length;
+  const cafes = allRooms(state).filter(room => AMENITIES.includes(room.type)).length;
   let target;
   if (live) {
     state.queue = live.waiting;
@@ -348,7 +417,7 @@ export function advanceHour(state, live, options = {}) {
 
   const net = hourlyNet(state, live?.reliability, live?.venueFill);
   const stars = starRating(state);
-  state.cash += net > 0 ? Math.round(net * multiplier * starBonus(stars)) : net;
+  state.cash += adjustedHourlyNet(net, stars, multiplier);
   if (stars > (state.stars ?? 0)) appendEvent(state, `${'★'.repeat(stars)} Dein Turm hat jetzt ${stars} ${stars === 1 ? 'Stern' : 'Sterne'}: +${Math.round(STAR_BONUS * stars * 100)} % Ertrag.`);
   state.stars = Math.max(state.stars ?? 0, stars);
   sellCondos(state, live?.reliability ?? 1, multiplier);
@@ -398,13 +467,19 @@ export function loadGame(raw) {
         !Number.isInteger(saved.satisfaction) || saved.satisfaction < 0 || saved.satisfaction > 100 ||
         !Number.isInteger(saved.queue) || saved.queue < 0 || ![0, 1, 3].includes(saved.speed)) return newGame();
 
-    for (const floor of saved.floors) {
+    for (const side of ['west', 'east']) {
+      if (saved[side] !== undefined && (!Number.isInteger(saved[side]) || saved[side] < 0 || saved[side] > MAX_WINGS)) return newGame();
+    }
+    if (!Number.isInteger(shaftColumn(saved)) || shaftColumn(saved) < leftColumn(saved) || shaftColumn(saved) >= rightColumn(saved)) return newGame();
+    if (saved.basements !== undefined && (!Array.isArray(saved.basements) || saved.basements.length > MAX_BASEMENTS)) return newGame();
+    for (const [level, floor] of allFloors(saved)) {
       if (!Array.isArray(floor)) return newGame();
-      const occupied = new Set([SHAFT]);
+      const occupied = new Set([shaftColumn(saved)]);
       for (const room of floor) {
-        if (!room || !Object.hasOwn(ROOM_TYPES, room.type) || !Number.isInteger(room.start) || room.start < 0 ||
+        if (!room || !Object.hasOwn(ROOM_TYPES, room.type) || !Number.isInteger(room.start) || room.start < leftColumn(saved) ||
             [room.since, room.soldAt].some(hour => hour !== undefined && !(Number.isSafeInteger(hour) && hour >= 0)) ||
-            room.start + ROOM_TYPES[room.type].width > COLUMNS) return newGame();
+            room.start + ROOM_TYPES[room.type].width > rightColumn(saved) ||
+            (level < 0 && !BASEMENT_TYPES.includes(room.type))) return newGame();
         for (let cell = room.start; cell < room.start + ROOM_TYPES[room.type].width; cell++) {
           if (occupied.has(cell)) return newGame();
           occupied.add(cell);
@@ -417,7 +492,7 @@ export function loadGame(raw) {
     saved.stars = Number.isInteger(saved.stars) && saved.stars >= 0 && saved.stars <= STAR_LEVELS.length ? saved.stars : 0;
     const strikes = saved.strikes;
     saved.strikes = strikes && typeof strikes === 'object' && !Array.isArray(strikes) &&
-      Object.entries(strikes).every(([key, count]) => /^\d+:\d+$/.test(key) && Number.isInteger(count) && count >= 1 && count <= 9) ?
+      Object.entries(strikes).every(([key, count]) => /^-?\d+:-?\d+$/.test(key) && Number.isInteger(count) && count >= 1 && count <= 9) ?
       strikes : {};
     saved.history = Array.isArray(saved.history) ? saved.history.filter(event =>
       Number.isSafeInteger(event?.hour) && event.hour >= 0 && typeof event.message === 'string').slice(0, 6) : [];
@@ -425,9 +500,9 @@ export function loadGame(raw) {
     if (demolition) {
       const { floor, room } = demolition;
       const width = room && Object.hasOwn(ROOM_TYPES, room.type) ? ROOM_TYPES[room.type].width : 0;
-      if (!Number.isInteger(floor) || floor < 1 || floor >= saved.floors.length || !width ||
-          !Number.isInteger(room.start) || room.start < 0 || room.start + width > COLUMNS ||
-          (room.start <= SHAFT && room.start + width > SHAFT)) {
+      if (!Number.isInteger(floor) || floor === 0 || floor < bottomFloor(saved) || floor >= saved.floors.length || !width ||
+          !Number.isInteger(room.start) || room.start < leftColumn(saved) || room.start + width > rightColumn(saved) ||
+          (room.start <= shaftColumn(saved) && room.start + width > shaftColumn(saved))) {
         delete saved.lastDemolition;
       } else if (!Number.isInteger(demolition.strikes) || demolition.strikes < 0 || demolition.strikes > 9) {
         demolition.strikes = 0;
