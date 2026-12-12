@@ -144,6 +144,15 @@ kbd { border: 1px solid #4d5b68; border-radius: 3px; padding: 0 3px; color: var(
 #message.error, .warning { color: var(--danger); }
 .save-state { white-space: nowrap; }
 .save-state::before { content: ''; display: inline-block; margin-right: 5px; width: 6px; height: 6px; background: var(--teal); border-radius: 50%; }
+#tower-nav:not([hidden]) {
+  display: grid; grid-template-columns: auto minmax(0, 170px) auto; justify-content: start; gap: 6px;
+  padding: 6px 13px; border-top: 1px solid var(--line); background: #192532; font-size: 12px;
+}
+#tower-nav button, #tower-floor { min-height: 36px; }
+#tower-floor {
+  min-width: 0; padding: 3px 6px; border: 1px solid #526477; background: #202b38;
+  color: var(--text); font: inherit; border-radius: 5px;
+}
 .viewport { height: clamp(350px, 50vh, 650px); overflow: auto; background: #203348; }
 .scene {
   position: relative; display: flex; justify-content: center; align-items: end;
@@ -344,6 +353,7 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
   .build-status { display: grid; }
   #build-open { display: block; }
   #drawing-caption { display: none; }
+  #tower-nav:not([hidden]) { grid-template-columns: auto minmax(0, 1fr) auto; justify-content: stretch; padding-inline: 8px; }
   .viewport { height: clamp(270px, 40svh, 370px); }
   .scene { min-width: 0; padding: 28px 15px 20px 34px; }
   .operations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
