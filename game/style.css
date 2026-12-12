@@ -477,3 +477,6 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
   .blueprint-head { column-gap: 6px; padding-inline: 10px; }
   #heatmap-mode { width: min(33%, 130px); }
 }
+
+.metric .floor-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+#stars { min-height: 28px; padding: 2px 6px; color: var(--accent); white-space: nowrap; }

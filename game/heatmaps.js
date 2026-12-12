@@ -18,7 +18,7 @@ export const HEATMAP_LEGENDS = {
   ],
 };
 export const HEATMAP_NOTES = {
-  income: 'Laufender Beitrag in €/h nach Raumunterhalt. Gemeinsame Turmkosten und Einmalzahlungen fließen in den Kontostand ein.',
+  income: 'Laufender Beitrag in €/h nach Raumunterhalt. Sternebonus, gemeinsame Turmkosten und Einmalzahlungen fließen in den Kontostand ein.',
   visits: 'Ankünfte ohne eigenes Personal, im Verhältnis zum Tagesrichtwert. Heute zählt ab Mitternacht.',
   presence: 'Personen jetzt vor Ort, im Verhältnis zur Raumkapazität.',
 };

@@ -30,7 +30,7 @@
       <div class="metric money"><span class="metric-icon" data-icon="wallet"></span><div><span>Kontostand</span><strong id="cash"></strong><small id="hourly-net"></small><button type="button" class="build-status-button" id="debug-indicator" aria-haspopup="dialog" aria-controls="settings" hidden></button></div></div>
       <div class="metric"><span class="metric-icon" data-icon="people"></span><div><span>Belegung</span><strong id="population"></strong></div></div>
       <div class="metric"><span class="metric-icon" data-icon="smile"></span><div><span>Zufriedenheit</span><strong id="satisfaction"></strong></div></div>
-      <div class="metric"><span class="metric-icon" data-icon="layers"></span><div><span>Stockwerke</span><strong id="floor-count"></strong></div></div>
+      <div class="metric"><span class="metric-icon" data-icon="layers"></span><div><span>Stockwerke</span><div class="floor-metrics"><strong id="floor-count"></strong><button class="build-status-button" type="button" id="stars" aria-haspopup="dialog" aria-controls="stars-details"></button></div></div></div>
     </div>
 
     <section class="panel goal" aria-labelledby="goal-title">
@@ -189,6 +189,13 @@
       <div id="room-sale-row" hidden><dt>Verkauf<small id="room-sale-hint"></small></dt><dd id="room-sale"></dd></div>
     </dl>
     <p id="room-warning" hidden></p>
+  </dialog>
+
+  <dialog id="stars-details" aria-labelledby="stars-title">
+    <form method="dialog"><button class="icon-button dialog-close" aria-label="Sterne-Wertung schließen" data-icon="close"></button></form>
+    <h2 id="stars-title">Sterne-Wertung</h2>
+    <p id="star-bonus"></p>
+    <p id="star-next"></p>
   </dialog>
 
   <dialog id="settings" aria-labelledby="settings-title">

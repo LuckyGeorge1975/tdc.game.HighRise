@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ROOM_TYPES, GOALS, buildRoom, dayEvent, newGame } from '../game/simulation.js';
+import { ROOM_TYPES, GOALS, buildRoom, dayEvent, hourlyNet, newGame } from '../game/simulation.js';
 import { createTraffic, tick, TICKS_PER_HOUR, TICKS_PER_MINUTE } from '../game/traffic.js';
 
 test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy sichtbar', async ({ browser }) => {
@@ -658,6 +658,26 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Aufzug' })).toBeVisible();
     await page.getByLabel('Etage im Turm wählen').selectOption({ label: 'Untergeschoss 1' });
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, Laden' })).toBeInViewport();
+  });
+
+  test('Sterne und der tatsächlich wirksame Bonus sind am Smartphone erreichbar', async ({ page }) => {
+    const saved = { ...newGame(), speed: 0 };
+    saved.floors[1].push({ type: 'office', start: 9 });
+    saved.floors[1][1].start = 6;
+    saved.floors[2].push({ type: 'office', start: 0 });
+    await page.addInitScript(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), saved);
+    await page.goto('./');
+    const rating = page.getByRole('button', { name: /1 von 5 Sternen/ });
+    await expect(rating).toBeVisible();
+    const expected = new Intl.NumberFormat('de-DE').format(Math.round(hourlyNet(saved) * 1.04));
+    await expect(page.locator('#hourly-net')).toHaveText(`+${expected} €/h netto`);
+    await rating.tap();
+    const details = page.getByRole('dialog', { name: 'Sterne-Wertung' });
+    await expect(details).toBeVisible();
+    await expect(details.locator('#star-bonus')).toContainText('+4 %');
+    await expect(details.locator('#star-next')).toContainText('6 Stockwerken · 90 Personen · 60 %');
+    await details.getByRole('button', { name: 'Sterne-Wertung schließen' }).tap();
+    await expect(page.locator('#floor-count')).toHaveText('3');
   });
 
   test('Penthouse zeigt Bauhöhe, Luxusmiete und Anwesenheit', async ({ page }) => {

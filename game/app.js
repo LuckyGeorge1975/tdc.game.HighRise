@@ -15,6 +15,7 @@ import {
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
+  starRating, STAR_BONUS, STAR_LEVELS, adjustedHourlyNet,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes,
@@ -275,7 +276,8 @@ function updateHud() {
   const live = liveStats(traffic);
   const multiplier = incomeMultiplier(settings);
   const rawNet = hourlyNet(state, live.reliability, live.venueFill);
-  const net = rawNet > 0 ? Math.round(rawNet * multiplier) : rawNet;
+  const stars = starRating(state);
+  const net = adjustedHourlyNet(rawNet, stars, multiplier);
   byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto`;
   byId('hourly-net').classList.toggle('warning', net < 0);
   const debug = byId('debug-indicator');
@@ -283,6 +285,16 @@ function updateHud() {
   debug.textContent = multiplier === 1 ? '' : `Debug ×${numbers.format(multiplier)}`;
   byId('population').textContent = `${numbers.format(people)} Pers.`;
   byId('satisfaction').textContent = `${state.satisfaction} %`;
+  const totalStars = STAR_LEVELS.length;
+  const bonus = Math.round(STAR_BONUS * stars * 100);
+  byId('stars').textContent = `★ ${stars}/${totalStars}`;
+  byId('stars').setAttribute('aria-label', `${stars} von ${totalStars} Sternen. Wertung ansehen`);
+  byId('star-bonus').textContent = `${stars} von ${totalStars} Sternen · +${bonus} % auf positive Stundenergebnisse.`;
+  const nextStar = STAR_LEVELS[stars];
+  const satisfaction = nextStar?.satisfaction ? ` · ${nextStar.satisfaction} % Zufriedenheit` : '';
+  byId('star-next').textContent = nextStar
+    ? `Nächster Stern ab ${nextStar.floors} Stockwerken · ${nextStar.population} Personen${satisfaction}.`
+    : 'Höchste Wertung erreicht.';
   byId('floor-count').textContent = state.floors.length;
   byId('drawing-caption').textContent = `SCHNITT A–A · ${rightColumn(state) - leftColumn(state)} BAUFELDER`;
   for (const button of speedButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === state.speed));
@@ -1059,6 +1071,8 @@ for (const button of speedButtons) {
 
 const help = byId('help');
 const settingsDialog = byId('settings');
+const starsDialog = byId('stars-details');
+byId('stars').addEventListener('click', () => starsDialog.showModal());
 initSettingsUI({
   dialog: settingsDialog,
   openButtons: [byId('settings-open'), byId('settings-open-mobile'), byId('settings-open-help'), byId('debug-indicator')],
@@ -1071,7 +1085,7 @@ initSettingsUI({
 });
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || help.open || settingsDialog.open || buildSheet.open || roomSheet.open || !selected) return;
+  if (event.key !== 'Escape' || help.open || starsDialog.open || settingsDialog.open || buildSheet.open || roomSheet.open || !selected) return;
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
 });
