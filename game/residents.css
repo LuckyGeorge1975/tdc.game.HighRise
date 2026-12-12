@@ -1,13 +1,12 @@
 .person-sprite {
-  --pixel: 1px;
+  --sprite-scale: .28;
   --frame: 0;
   display: block;
-  width: calc(16 * var(--pixel));
-  height: calc(24 * var(--pixel));
+  width: calc(64px * var(--sprite-scale));
+  height: calc(112px * var(--sprite-scale));
   background: url('./residents.png') no-repeat;
-  background-size: calc(96 * var(--pixel)) calc(720 * var(--pixel));
-  background-position: calc(-16 * var(--frame) * var(--pixel)) calc(-24 * var(--avatar) * var(--pixel));
-  image-rendering: pixelated;
+  background-size: calc(384px * var(--sprite-scale)) calc(3360px * var(--sprite-scale));
+  background-position: calc(-64px * var(--frame) * var(--sprite-scale)) calc(-112px * var(--avatar) * var(--sprite-scale));
 }
 .people .person-sprite {
   position: absolute;
@@ -30,14 +29,14 @@
 }
 .resident-gallery li {
   display: grid; justify-items: center; align-content: start; gap: 6px; text-align: center;
-  min-height: 150px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+  min-height: 182px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
 }
-.resident-gallery .person-sprite { --pixel: 3px; animation: gallery-walk 560ms steps(4, end) infinite; }
+.resident-gallery .person-sprite { --sprite-scale: 1.08; animation: gallery-walk 560ms steps(4, end) infinite; }
 .resident-gallery .profile-detail { color: var(--muted); font-size: 12px; }
 .resident-gallery.paused .person-sprite { animation-play-state: paused; }
 @keyframes gallery-walk {
-  from { background-position-x: calc(-16 * var(--pixel)); }
-  to { background-position-x: calc(-80 * var(--pixel)); }
+  from { background-position-x: calc(-64px * var(--sprite-scale)); }
+  to { background-position-x: calc(-320px * var(--sprite-scale)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .resident-gallery:not(.playing) .person-sprite { animation: none; }

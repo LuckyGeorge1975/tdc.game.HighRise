@@ -1,4 +1,4 @@
-// Erzeugt von scripts/generate-residents.py.
+// Fiktive Figurenprofile in der Zeilenreihenfolge des Spritebogens.
 export const residentProfiles = [
   {
     "name": "Mina",
