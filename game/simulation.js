@@ -320,11 +320,15 @@ export function dayEvent(state, day = Math.floor(state.hour / 24)) {
 // Luxuszimmer, sonst gibt es schlechte Presse (Zufriedenheit -3).
 export const VIP_MIN_STARS = 2;
 export const VIP_MIN_SATISFACTION = 75;
+export const VIP_PRESS_PENALTY = 3;
 export const VIP_BONUS_PER_ROOM = { hotel: 500, penthouse: 1200 };
 export const VIP_MAX_BONUS = 12000;
+export function vipPotentialBonus(state) {
+  return Math.min(VIP_MAX_BONUS, allRooms(state).reduce((sum, room) => sum + (VIP_BONUS_PER_ROOM[room.type] ?? 0), 0));
+}
 export function vipVisit(state, day = Math.floor(state.hour / 24)) {
   if (state.dayEvents === false || day < 5 || dayHash(day * 17 + 3) % 100 >= 8 || starRating(state) < VIP_MIN_STARS) return null;
-  const bonus = Math.min(VIP_MAX_BONUS, state.floors.flat().reduce((sum, room) => sum + (VIP_BONUS_PER_ROOM[room.type] ?? 0), 0));
+  const bonus = vipPotentialBonus(state);
   if (!bonus) return null;
   return state.satisfaction >= VIP_MIN_SATISFACTION ? { success: true, bonus } : { success: false, bonus: 0 };
 }
@@ -422,16 +426,20 @@ export function advanceHour(state, live, options = {}) {
   state.stars = Math.max(state.stars ?? 0, stars);
   sellCondos(state, live?.reliability ?? 1, multiplier);
   if (clock === 0) {
-    appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
+    const day = Math.floor(state.hour / 24);
+    appendEvent(state, `Tag ${day + 1} beginnt.`);
     const event = dayEvent(state);
     if (event) appendEvent(state, `${event.title}: ${event.text}`);
     const vip = vipVisit(state);
     if (vip?.success) {
       const bonus = Math.round(vip.bonus * multiplier);
       state.cash += bonus;
+      state.lastVipVisit = { day, bonus, satisfactionLoss: 0 };
       appendEvent(state, `VIP-Besuch: Ein Prominenter übernachtet im Turm und lässt ${bonus.toLocaleString('de-DE')} € da.`);
     } else if (vip) {
-      state.satisfaction = Math.max(0, state.satisfaction - 3);
+      const satisfactionLoss = Math.min(state.satisfaction, VIP_PRESS_PENALTY);
+      state.satisfaction -= satisfactionLoss;
+      state.lastVipVisit = { day, bonus: 0, satisfactionLoss };
       appendEvent(state, `VIP-Besuch: Der Promi war unzufrieden, schlechte Presse (ab ${VIP_MIN_SATISFACTION} % Zufriedenheit zahlt er).`);
     }
     const theft = burglary(state);
@@ -490,6 +498,11 @@ export function loadGame(raw) {
     saved.dayEvents ??= true;
     saved.condoSales ??= 0;
     saved.stars = Number.isInteger(saved.stars) && saved.stars >= 0 && saved.stars <= STAR_LEVELS.length ? saved.stars : 0;
+    const visit = saved.lastVipVisit;
+    if (!visit || !Number.isSafeInteger(visit.day) || visit.day < 0 || visit.day > Math.floor(saved.hour / 24) ||
+        !Number.isSafeInteger(visit.bonus) || visit.bonus < 0 ||
+        !Number.isInteger(visit.satisfactionLoss) || visit.satisfactionLoss < 0 || visit.satisfactionLoss > VIP_PRESS_PENALTY ||
+        (visit.bonus > 0 && visit.satisfactionLoss > 0)) delete saved.lastVipVisit;
     const strikes = saved.strikes;
     saved.strikes = strikes && typeof strikes === 'object' && !Array.isArray(strikes) &&
       Object.entries(strikes).every(([key, count]) => /^-?\d+:-?\d+$/.test(key) && Number.isInteger(count) && count >= 1 && count <= 9) ?

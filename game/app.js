@@ -16,6 +16,7 @@ import {
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
   starRating, STAR_BONUS, STAR_LEVELS, adjustedHourlyNet,
+  vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes,
@@ -295,6 +296,7 @@ function updateHud() {
   byId('star-next').textContent = nextStar
     ? `Nächster Stern ab ${nextStar.floors} Stockwerken · ${nextStar.population} Personen${satisfaction}.`
     : 'Höchste Wertung erreicht.';
+  updateVipDisplay(stars, multiplier);
   byId('floor-count').textContent = state.floors.length;
   byId('drawing-caption').textContent = `SCHNITT A–A · ${rightColumn(state) - leftColumn(state)} BAUFELDER`;
   for (const button of speedButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === state.speed));
@@ -336,6 +338,36 @@ function updateHud() {
     return entry;
   }));
   updateBuildingServices();
+}
+
+function updateVipDisplay(stars, multiplier) {
+  const day = Math.floor(state.hour / 24);
+  const visit = state.lastVipVisit;
+  const today = visit?.day === day;
+  const banner = byId('vip-event');
+  banner.hidden = !today;
+  banner.classList.toggle('bad-press', today && visit.satisfactionLoss > 0);
+  const result = !today ? '' : visit.satisfactionLoss
+    ? `Schlechte Presse · −${visit.satisfactionLoss} Prozentpunkte Zufriedenheit`
+    : `+${money(visit.bonus)} einmalige Prämie`;
+  const resultElement = byId('vip-event-result');
+  if (resultElement.textContent !== result) resultElement.textContent = result;
+
+  byId('vip-requirements').textContent =
+    `Ab ${VIP_MIN_STARS} Sternen kann ein Hotel oder Penthouse gelegentlich einen VIP anziehen. Ab ${VIP_MIN_SATISFACTION} % Zufriedenheit zahlt er eine einmalige Prämie.`;
+  let eligibility;
+  if (state.dayEvents === false) eligibility = 'VIP-Besuche sind deaktiviert.';
+  else {
+    const potential = vipPotentialBonus(state);
+    const missing = [];
+    if (stars < VIP_MIN_STARS) missing.push(`${VIP_MIN_STARS} Sterne`);
+    if (!potential) missing.push('ein Hotel oder Penthouse');
+    eligibility = missing.length ? `Noch nötig: ${missing.join(' und ')}.` :
+      state.satisfaction < VIP_MIN_SATISFACTION
+        ? `Ein Besuch ist möglich. Bei der aktuellen Zufriedenheit kostet schlechte Presse ${VIP_PRESS_PENALTY} Prozentpunkte.`
+        : `Bei einem Besuch sind derzeit ${money(Math.round(potential * multiplier))} Prämie möglich.`;
+  }
+  byId('vip-eligibility').textContent = eligibility;
 }
 
 function updateBuildingServices() {
