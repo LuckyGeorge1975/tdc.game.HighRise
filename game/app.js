@@ -7,6 +7,7 @@ import {
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
   upgradeLift, upgradeExpress, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
   unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
+  HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes,
@@ -20,11 +21,11 @@ const minutes = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const money = amount => numbers.format(amount) + ' €';
 const rentPerHour = amount => `${money(Math.round(amount * 10) / 10)}/h`;
 const hourLabel = hour => String(hour % 24).padStart(2, '0') + ':00';
-const serviceLabel = (index, until) => {
-  const minute = Math.floor(until / TICKS_PER_MINUTE);
-  const time = hourLabel(Math.floor(minute / 60)).slice(0, 3) + String(minute % 60).padStart(2, '0');
-  return `Kabine ${index} bis ${time} in Wartung`;
+const tickTimeLabel = tick => {
+  const minute = Math.floor(tick / TICKS_PER_MINUTE);
+  return hourLabel(Math.floor(minute / 60)).slice(0, 3) + String(minute % 60).padStart(2, '0');
 };
+const serviceLabel = (index, until) => `Kabine ${index} bis ${tickTimeLabel(until)} in Wartung`;
 const floorLabel = floor => floor === 0 ? 'Erdgeschoss' : `Etage ${floor}`;
 const saveKey = 'highrise.save.v1';
 const grid = byId('tower-grid');
@@ -81,11 +82,13 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'tool room-tool';
+  const hourly = info.upkeep ? `−${rentPerHour(info.upkeep)}` : rentPerHour(info.income);
   button.innerHTML = `
     <span class="tool-icon ${type}" data-icon="${info.icon}"></span>
     <span class="tool-copy"><strong>${info.name}</strong><small></small></span>
     <b></b>
-    <span class="room-stats">${numbers.format(info.people)} Pers. · ${money(info.income)}/h</span>
+    <span class="room-stats">${numbers.format(info.people)} Pers. · ${hourly}</span>
+    ${type === 'housekeeping' ? `<span class="room-forecast">Betreut bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels</span>` : ''}
     ${info.visitors ? '<span class="room-forecast"></span>' : ''}`;
   button.addEventListener('click', () => {
     selectTool(type);
@@ -446,16 +449,24 @@ function updateRoomDetails() {
   const strikes = state.strikes[`${floor}:${room.start}`] ?? 0;
   byId('room-title').textContent = `${info.name} · ${floorLabel(floor)}`;
   byId('room-people').textContent = `${info.people} Pers.`;
-  byId('room-rent').textContent = rentPerHour(info.income);
+  byId('room-rent-label').textContent = info.upkeep ? 'Unterhalt' : 'Basismiete';
+  byId('room-rent').textContent = rentPerHour(info.upkeep ?? info.income);
   const factor = dayEvent(state)?.factor[room.type] ?? 1;
-  byId('room-forecast-row').hidden = !info.visitors && factor === 1;
+  const hotel = room.type === 'hotel';
+  const coverage = hotel ? serviceCoverage(state) : 1;
+  const hotelFactor = hotelServiceFactor(coverage);
+  byId('room-forecast-row').hidden = !info.visitors && factor === 1 && hotelFactor === 1;
   const measured = info.visitors ? liveStats(traffic).venueFill[venueKey(floor, room)] : undefined;
   const fill = info.visitors ? measured ?? venueDemand(state) : 1;
-  byId('room-forecast').textContent = rentPerHour(info.income * factor * fill);
+  byId('room-forecast').textContent = rentPerHour(info.income * factor * fill * hotelFactor);
   const sources = [];
   if (info.visitors) sources.push(measured === undefined ? 'Nachfrageprognose' : 'Gemessene Besuche');
   if (factor !== 1) sources.push('Tagesereignis');
+  if (hotelFactor !== 1) sources.push('Hotelbetreuung');
   byId('room-rent-source').textContent = sources.join(' · ');
+  byId('room-service-row').hidden = !hotel && room.type !== 'housekeeping';
+  byId('room-service').textContent = hotel ? `${numbers.format(Math.round(100 * coverage))} % abgedeckt` :
+    `Bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels`;
   byId('room-visits-row').hidden = !info.visitors;
   if (info.visitors) {
     const visits = venueVisits(traffic, floor, room);
