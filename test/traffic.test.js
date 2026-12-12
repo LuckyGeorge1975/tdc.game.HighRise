@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend, isExpressStop } from '../game/simulation.js';
 import {
   TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
-  queueOnFloor, restoreTraffic, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
+  queueOnFloor, venueVisits, restoreTraffic, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
 } from '../game/traffic.js';
 
 function tower(floors, rooms = [['office', 0], ['office', 6], ['flat', 9]]) {
@@ -463,4 +463,42 @@ test('Schnellaufzug und Umsteiger überstehen Speichern und Laden, falsche Kabin
   const broken = JSON.parse(JSON.stringify(traffic));
   broken.cars[1].step = 9;
   assert.equal(restoreTraffic(game, broken), null);
+});
+
+test('Besuche je Lokal werden gezählt, eigenes Personal zählt nicht', () => {
+  const game = mixedTower();
+  const traffic = createTraffic(game, { seed: 4, cars: 2 });
+  run(traffic, at(23, 59) - traffic.tick, true);
+  const restaurant = game.floors[1][0];
+  const cafe = game.floors[6][0];
+  const visits = venueVisits(traffic, 1, restaurant);
+  const total = Object.values(traffic.day.visits).reduce((n, count) => n + count, 0);
+  assert.ok(total > 0);
+  assert.equal(total, visits.today + venueVisits(traffic, 6, cafe).today);
+  assert.ok(visits.today <= traffic.persons.filter(p => p.kind !== 'restaurant').length);
+  run(traffic, 60, true);
+  assert.equal(venueVisits(traffic, 1, restaurant).yesterday, visits.today);
+
+  const staffOnly = newGame();
+  staffOnly.milestone = 4;
+  staffOnly.cash = 1e9;
+  staffOnly.floors = [[], []];
+  buildRoom(staffOnly, 'restaurant', 1, 0);
+  const lonely = createTraffic(staffOnly, { seed: 1, cars: 1 });
+  run(lonely, at(23, 59), true);
+  assert.deepEqual(lonely.day.visits, {});
+});
+
+test('Besuchszähler überstehen Speichern, Spielstände ohne Zähler laden weiter', () => {
+  const game = mixedTower();
+  const traffic = createTraffic(game, { seed: 4, cars: 2 });
+  run(traffic, at(14), true);
+  game.hour = 14;
+  game.lift = 2;
+  const saved = JSON.parse(JSON.stringify(traffic));
+  assert.deepEqual(restoreTraffic(game, saved).day.visits, traffic.day.visits);
+  delete saved.day.visits;
+  assert.ok(restoreTraffic(game, saved));
+  saved.day.visits = { '1:2': -1 };
+  assert.equal(restoreTraffic(game, saved), null);
 });
