@@ -31,7 +31,7 @@ export const DEFAULTS = {
 };
 const minutes = m => m * TICKS_PER_MINUTE;
 // Ziele für Mittagspause und Abendausflug: Restaurants werden am liebsten besucht.
-const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1, cinema: 0 };   // das Kino hat feste Vorstellungen, kein Zufallsziel
+const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1, cinema: 0, hotel: 0 };   // das Kino hat feste Vorstellungen, kein Zufallsziel
 
 // Vorstellungen (Minuten seit Mitternacht, Dauer 2 h). Gäste kommen in den 15 Minuten davor und lösen so Besucherwellen aus.
 const SHOWS = { weekday: [18 * 60 + 30, 21 * 60], weekend: [13 * 60, 16 * 60, 18 * 60 + 30, 21 * 60] };
@@ -271,6 +271,17 @@ function buildPlan(t, p) {
     add(420, 630, out);                               // Abreise 7:00–10:30
     add(840, 1080, home);                             // Anreise 14:00–18:00
     if (random(t) < 0.5) trip(1170, 1260, 45, 90);    // Abendessen
+  } else if (p.kind === 'housekeeping') {
+    add(450, 510, home);                              // Dienstbeginn 7:30–8:30
+    const hotels = t.venues.filter(v => v.kind === 'hotel');
+    if (hotels.length) {
+      for (const round of [570, 690, 810, 930]) {      // vier Kontrollgänge durch die Hotels
+        const { floor, x } = hotels[Math.floor(random(t) * hotels.length)];
+        const start = round + between(t, 0, 20);
+        legs.push({ at: minutes(start), floor, x }, { at: minutes(start + between(t, 30, 45)), ...home });
+      }
+    }
+    add(1020, 1050, out);                             // Feierabend 17:00–17:30
   } else if (p.kind === 'cinema') {
     add(660, 720, home);                              // Personal ab 11:00
     add(1350, 1410, out);                             // nach der letzten Vorstellung
@@ -332,7 +343,7 @@ const venueKey = (floor, x) => `${floor}:${x}`;
 // Ein Besuch zählt, wenn jemand ein Lokal ansteuert, das nicht sein eigener Arbeitsplatz oder sein Zimmer ist.
 function countVisit(t, p) {
   if (p.state !== 'idle' || (p.floor === p.roomFloor && p.x === p.homeX)) return;
-  if (!t.venues.some(v => v.floor === p.floor && v.x === p.x)) return;
+  if (!t.venues.some(v => v.floor === p.floor && v.x === p.x && ROOM_TYPES[v.kind].visitors)) return;
   t.day.visits ??= {};
   const key = venueKey(p.floor, p.x);
   t.day.visits[key] = (t.day.visits[key] ?? 0) + 1;
@@ -537,7 +548,7 @@ function endOfDay(t) {
   }
   // Besuche gleiten über etwa eine Woche (Werktage und Wochenende mitteln sich).
   t.visitAvg ??= {};
-  for (const v of t.venues) {
+  for (const v of t.venues.filter(venue => ROOM_TYPES[venue.kind].visitors)) {
     const key = venueKey(v.floor, v.x);
     const visits = t.day.visits?.[key] ?? 0;
     t.visitAvg[key] = t.visitAvg[key] === undefined ? visits : t.visitAvg[key] * (1 - 1 / 7) + visits / 7;
@@ -638,7 +649,7 @@ export function liveStats(t) {
   const giveUps = t.day.giveUps + (t.lastDay?.giveUps ?? 0);
   // Auslastung je Lokal: gemittelte Tagesbesuche im Verhältnis zu den Besucherplätzen. Erst nach dem ersten Tag bekannt.
   const venueFill = {};
-  for (const v of t.venues) {
+  for (const v of t.venues.filter(venue => ROOM_TYPES[venue.kind].visitors)) {
     const key = venueKey(v.floor, v.x);
     if (t.visitAvg?.[key] !== undefined) venueFill[key] = Math.min(1, t.visitAvg[key] / ROOM_TYPES[v.kind].visitors);
   }
