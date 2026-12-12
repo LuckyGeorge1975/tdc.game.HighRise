@@ -18,6 +18,7 @@ export const ROOM_TYPES = {
   cafe: { name: 'Café', width: 2, cost: 5200, income: 30, people: 4, icon: 'cafe', tag: 'Freizeit', available: 2, visitors: 16 },
   restaurant: { name: 'Restaurant', width: 3, cost: 9000, income: 46, people: 5, icon: 'restaurant', tag: 'Gastro', available: 3, visitors: 24 },
   hotel: { name: 'Hotel', width: 3, cost: 10800, income: 30, people: 6, icon: 'hotel', tag: 'Gäste', available: 4 },
+  cinema: { name: 'Kino', width: 4, cost: 14000, income: 60, people: 4, icon: 'cinema', tag: 'Kultur', available: 5, visitors: 60 },
 };
 // Besuche pro Tag und Person aus diesen Räumen bei Läden, Cafés und Restaurants (Mittag, Abend).
 export const VISIT_RATE = { office: 0.8, flat: 0.35, hotel: 0.5 };
@@ -42,7 +43,7 @@ export const roomCenter = room => room.start + (ROOM_TYPES[room.type].width - 1)
 export const venueKey = (floor, room) => `${floor}:${roomCenter(room)}`;
 
 // Räume, die den Turm angenehmer machen (heben die Zufriedenheit).
-export const AMENITIES = ['cafe', 'restaurant'];
+export const AMENITIES = ['cafe', 'restaurant', 'cinema'];
 // Tag 1 ist ein Montag. Büros arbeiten nur werktags, Wohnungen sind am Wochenende lebhafter.
 export const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 export const weekdayOf = day => ((day % 7) + 7) % 7;

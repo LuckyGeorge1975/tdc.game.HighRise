@@ -31,7 +31,11 @@ export const DEFAULTS = {
 };
 const minutes = m => m * TICKS_PER_MINUTE;
 // Ziele für Mittagspause und Abendausflug: Restaurants werden am liebsten besucht.
-const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1 };
+const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1, cinema: 0 };   // das Kino hat feste Vorstellungen, kein Zufallsziel
+
+// Vorstellungen (Minuten seit Mitternacht, Dauer 2 h). Gäste kommen in den 15 Minuten davor und lösen so Besucherwellen aus.
+const SHOWS = { weekday: [18 * 60 + 30, 21 * 60], weekend: [13 * 60, 16 * 60, 18 * 60 + 30, 21 * 60] };
+const CINEMA_CHANCE = { office: 0.18, flat: 0.25, hotel: 0.3 };
 
 export function elapsedTrafficTicks(elapsedMs, speed, maxTicks = Infinity) {
   return Math.min(maxTicks, Math.max(0, elapsedMs) * speed * TICKS_PER_HOUR / REAL_MS_PER_GAME_HOUR);
@@ -161,7 +165,7 @@ export function syncPopulation(t, game, place = false) {
   game.floors.forEach((floor, level) => {
     for (const room of floor) {
       rooms.set(`${level}:${room.start}`, { ...room, floor: level });
-      if (VENUE_WEIGHTS[room.type]) t.venues.push({ floor: level, x: roomCenter(room), kind: room.type });
+      if (room.type in VENUE_WEIGHTS) t.venues.push({ floor: level, x: roomCenter(room), kind: room.type });
     }
   });
   for (const key of Object.keys(t.strikes)) if (!rooms.has(key)) delete t.strikes[key];
@@ -219,18 +223,28 @@ function buildPlan(t, p) {
   const out = { floor: 0, x: ENTRANCE_X, out: true };
   const venue = () => {
     const pool = t.venues.flatMap(v => Array(VENUE_WEIGHTS[v.kind]).fill(v));
+    if (!pool.length) return null;
     const { floor, x } = pool[Math.floor(random(t) * pool.length)];
     return { floor, x };
   };
   const legs = [];
   const add = (from, to, dest) => legs.push({ at: minutes(between(t, from, to)), ...dest });
   const trip = (atFrom, atTo, durFrom, durTo) => {
-    if (!t.venues.length) return;
     const dest = venue();
+    if (!dest) return;
     const start = between(t, atFrom, atTo);
     legs.push({ at: minutes(start), ...dest }, { at: minutes(start + between(t, durFrom, durTo)), ...home });
   };
   const weekend = isWeekend(Math.floor(t.tick / TICKS_PER_DAY));
+  const cinemas = t.venues.filter(v => v.kind === 'cinema');
+  if (cinemas.length && random(t) < (CINEMA_CHANCE[p.kind] ?? 0)) {
+    const shows = weekend ? SHOWS.weekend : SHOWS.weekday;
+    // Büros gehen erst nach Feierabend (letzte Vorstellung) und danach nach Hause statt zurück ins Büro.
+    const show = p.kind === 'office' ? shows.at(-1) : shows[Math.floor(random(t) * shows.length)];
+    const { floor, x } = cinemas[Math.floor(random(t) * cinemas.length)];
+    const start = show - between(t, 0, 15);
+    legs.push({ at: minutes(start), floor, x }, { at: minutes(start + 15 + 120), ...(p.kind === 'office' ? out : home) });
+  }
   if (p.kind === 'office') {
     if (weekend) {
       if (random(t) < 0.1) {                          // gelegentlich Überstunden am Wochenende
@@ -257,6 +271,9 @@ function buildPlan(t, p) {
     add(420, 630, out);                               // Abreise 7:00–10:30
     add(840, 1080, home);                             // Anreise 14:00–18:00
     if (random(t) < 0.5) trip(1170, 1260, 45, 90);    // Abendessen
+  } else if (p.kind === 'cinema') {
+    add(660, 720, home);                              // Personal ab 11:00
+    add(1350, 1410, out);                             // nach der letzten Vorstellung
   } else if (p.kind === 'restaurant') {
     add(630, 690, home);                              // Personal ab 10:30
     add(1320, 1380, out);                             // Feierabend 22:00–23:00

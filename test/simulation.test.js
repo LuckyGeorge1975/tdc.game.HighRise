@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, venueKey, roomCenter, dayEvent, DAY_EVENTS,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, AMENITIES, venueKey, roomCenter, dayEvent, DAY_EVENTS,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -394,4 +394,17 @@ test('Das Ereignisfeld ist optional beim Laden und muss ein Wahrheitswert sein',
   assert.equal(loadGame(JSON.stringify(old)).dayEvents, false);
   old.dayEvents = 'ja';
   assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
+});
+
+test('Das Kino ist das Belohnungsgebäude des vierten Stadtziels und zählt als Annehmlichkeit', () => {
+  const state = newGame();
+  state.cash = 1e6;
+  state.floors = [[], []];
+  state.milestone = 3;
+  assert.match(buildRoom(state, 'cinema', 1, 0), /Stadtziel/);
+  state.milestone = 4;
+  assert.equal(buildRoom(state, 'cinema', 1, 0), '');
+  assert.deepEqual(unlockedBy(4), ['Kino']);
+  assert.ok(AMENITIES.includes('cinema'));
+  assert.ok(venueDemand(state) < 1);
 });
