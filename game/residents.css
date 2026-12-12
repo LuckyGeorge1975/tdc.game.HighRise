@@ -1,13 +1,13 @@
 .person-sprite {
-  --sprite-scale: .28;
-  --sprite-cell-width: 96px;
+  --sprite-height: 31.36px;
+  --sprite-width: calc(var(--sprite-aspect) * var(--sprite-height));
   --frame: 0;
   display: block;
-  width: calc(var(--sprite-cell-width) * var(--sprite-scale));
-  height: calc(112px * var(--sprite-scale));
-  background: url('./residents.png') no-repeat;
-  background-size: calc(6 * var(--sprite-cell-width) * var(--sprite-scale)) calc(3360px * var(--sprite-scale));
-  background-position: calc(-1 * var(--sprite-cell-width) * var(--frame) * var(--sprite-scale)) calc(-112px * var(--avatar) * var(--sprite-scale));
+  width: var(--sprite-width);
+  height: var(--sprite-height);
+  background: var(--resident-atlas) no-repeat;
+  background-size: calc(6 * var(--sprite-width)) calc(var(--sprite-rows) * var(--sprite-height));
+  background-position: calc(-1 * var(--sprite-width) * var(--frame)) calc(-1 * var(--sprite-height) * var(--avatar));
 }
 .people .person-sprite {
   position: absolute;
@@ -32,12 +32,12 @@
   display: grid; justify-items: center; align-content: start; gap: 6px; text-align: center;
   min-height: 182px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
 }
-.resident-gallery .person-sprite { --sprite-scale: 1.08; animation: gallery-walk 560ms steps(4, end) infinite; }
+.resident-gallery .person-sprite { --sprite-height: 120.96px; animation: gallery-walk 560ms steps(4, end) infinite; }
 .resident-gallery .profile-detail { color: var(--muted); font-size: 12px; }
 .resident-gallery.paused .person-sprite { animation-play-state: paused; }
 @keyframes gallery-walk {
-  from { background-position-x: calc(-1 * var(--sprite-cell-width) * var(--sprite-scale)); }
-  to { background-position-x: calc(-5 * var(--sprite-cell-width) * var(--sprite-scale)); }
+  from { background-position-x: calc(-1 * var(--sprite-width)); }
+  to { background-position-x: calc(-5 * var(--sprite-width)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .resident-gallery:not(.playing) .person-sprite { animation: none; }

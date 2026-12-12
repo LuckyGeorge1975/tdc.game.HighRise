@@ -23,13 +23,15 @@ const paths = {
   security: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zm-3 9 2 2 4-4',
   housekeeping: 'M12 3v9m-3 0h6l3 9H6zM9 16h6',
   close: 'm6 6 12 12M18 6 6 18',
+  room: 'M4 5h16v14H4zm5 14V9h6v10m-2-5h.01',
 };
 
 const masks = new Map();
-export function drawIcons(root = document) {
-  for (const element of root.querySelectorAll('[data-icon]')) {
+export function drawIcons(overrides = {}) {
+  for (const element of document.querySelectorAll('[data-icon]')) {
     const name = element.dataset.icon;
-    if (!masks.has(name)) {
+    const path = overrides[name] ?? paths[name] ?? paths.room;
+    if (!masks.has(path)) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 48;
       const paint = canvas.getContext('2d');
@@ -37,9 +39,9 @@ export function drawIcons(root = document) {
       paint.lineCap = 'round';
       paint.lineJoin = 'round';
       paint.lineWidth = 1.65;
-      paint.stroke(new Path2D(paths[name]));
-      masks.set(name, `url(${canvas.toDataURL()})`);
+      paint.stroke(new Path2D(path));
+      masks.set(path, `url(${canvas.toDataURL()})`);
     }
-    element.style.setProperty('--icon-mask', masks.get(name));
+    element.style.setProperty('--icon-mask', masks.get(path));
   }
 }

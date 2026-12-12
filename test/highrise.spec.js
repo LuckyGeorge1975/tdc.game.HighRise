@@ -18,9 +18,9 @@ test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy 
     ));
     await page.goto('./');
     await Promise.all(artwork);
-    await expect(page.locator('.room.office .interior')).toHaveCSS('background-image', /room-office\.png/);
-    await expect(page.locator('.room.flat .interior')).toHaveCSS('background-image', /room-flat\.png/);
-    await expect(page.locator('.room.cafe .interior')).toHaveCSS('background-image', /room-cafe\.png/);
+    await expect(page.locator('.room.office')).toHaveCSS('background-image', /room-office\.png/);
+    await expect(page.locator('.room.flat')).toHaveCSS('background-image', /room-flat\.png/);
+    await expect(page.locator('.room.cafe')).toHaveCSS('background-image', /room-cafe\.png/);
 
     await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
     await expect(page.getByRole('button', { name: /^Eigentumswohnung / })).toContainText('18.500 €');
@@ -53,6 +53,51 @@ test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy 
   } finally {
     await context.close();
   }
+});
+
+test('Das Grafikset enthält alle Raum- und Turmbilder und einen Platzhalter', async ({ page }) => {
+  const floors = [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 6 }, { type: 'cafe', start: 10 }],
+    [{ type: 'shop', start: 0 }, { type: 'restaurant', start: 6 }, { type: 'security', start: 10 }],
+    [{ type: 'hotel', start: 0 }, { type: 'condo', start: 6 }, { type: 'housekeeping', start: 10 }],
+    [{ type: 'cinema', start: 6 }], [], [], []];
+  const saved = { ...newGame(), floors, express: 1, milestone: GOALS.length, speed: 0 };
+  await page.addInitScript(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), saved);
+  await page.goto('./?grafik=linie-farbe');
+  await expect(page.locator('html')).toHaveAttribute('data-graphics', 'linie-farbe');
+  for (const type of Object.keys(ROOM_TYPES)) {
+    await expect(page.locator(`.room.${type}`)).toHaveCSS('background-image', new RegExp(`room-${type}\\.png`));
+  }
+  for (const [selector, image] of Object.entries({
+    '.lobby': 'lobby',
+    '.sky-lobby': 'sky-lobby',
+    '.shaft': 'shaft',
+    '.lift-car:not(.express)': 'lift',
+    '.lift-car.express': 'express',
+    '.roof-fixture': 'roof',
+    '.skyline': 'skyline',
+  })) {
+    await expect(page.locator(selector).first()).toHaveCSS('background-image', new RegExp(`/${image}\\.png`));
+  }
+  const images = await page.evaluate(async () => {
+    const { activateGraphics } = await import(new URL('./graphics.js', location.href).href);
+    const placeholder = activateGraphics().roomArt('unbekannt');
+    const elements = document.querySelectorAll('.room, .lobby, .sky-lobby, .shaft, .lift-car, .roof-fixture, .skyline, .person-sprite');
+    const backgrounds = [placeholder, ...Array.from(elements, node => getComputedStyle(node).backgroundImage)];
+    const urls = new Set(backgrounds.flatMap(value => Array.from(value.matchAll(/url\("([^"]+)"\)/g), match => match[1])));
+    await Promise.all(Array.from(urls, async url => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+    }));
+    return [...urls].map(url => new URL(url).pathname.split('/').pop());
+  });
+  expect(images).toContain('room-placeholder.png');
+  expect(images).toHaveLength(Object.keys(ROOM_TYPES).length + 9);
+  await expect(page.locator('.gallery-link')).toHaveAttribute('href', /figuren\.html\?grafik=linie-farbe/);
+  await page.goto('./figuren.html?grafik=linie-farbe');
+  await expect(page.getByRole('link', { name: 'Zum Spiel' })).toHaveAttribute('href', /\?grafik=linie-farbe/);
+  await page.goto('./?grafik=unbekannt');
+  await expect(page.locator('html')).toHaveAttribute('data-graphics', 'linie-farbe');
 });
 
 test('Figurengalerie zeigt dreißig Profile und respektiert reduzierte Bewegung', async ({ page }) => {

@@ -8,6 +8,16 @@ Mit Node.js ab Version 22 im Projektordner `npm start` ausführen und [http://lo
 
 `npm run build` erzeugt die statischen Dateien in `dist/`. Sie können unter einem beliebigen URL-Unterpfad ausgeliefert werden. Am Ziel reicht ein statischer Webserver. Node.js dient der lokalen Entwicklung, dem Build und den Prüfungen.
 
+## Grafiksets
+
+„Linie & Farbe“ ist das Standardset. Seine Grafiken und die Figuren liegen in `game/graphics/linie-farbe/`. Das Spiel und die Figurengalerie verwenden dieselbe Auswahl.
+
+Für ein weiteres Set einen Ordner unter `game/graphics/` anlegen, dessen `pack.js` in `game/graphics.js` registrieren und das Spiel mit `?grafik=<set-id>` öffnen. Die Auswahl wird auf dem Weg zur Figurengalerie und zurück mitgegeben. Der Spielstand ist unabhängig vom Grafikset.
+
+- `rooms` ordnet Raum-IDs den Bilddateien zu. Räume ohne Eintrag zeigen `placeholder`. Fehlt auch dieses Bild im Manifest, greift der Platzhalter des Standardsets.
+- `tower` enthält Empfang, Sky-Lobby, Schacht, Standardkabine, Schnellkabine, Dachaufbau und Skyline. Einzelne fehlende Einträge sowie ausgelassene Farben kommen aus dem Standardset.
+- `residents` beschreibt die Bilddatei, Zellgröße und Figurenprofile in Zeilenreihenfolge. Pro Zeile folgen sechs gleich große Zellen mit Stehen, vier Gehposen und Warten. Alternativ übernimmt das Set den Figurenatlas des Standardsets. Über `icons` lassen sich bei Bedarf die Pfade einzelner Bedien- und Raumsymbole ersetzen.
+
 ## Prüfen und veröffentlichen
 
 Bei Änderungen an der Simulation reicht für eine schnelle Prüfung `npm test`. Browser-Tests prüfen die Bedienung und den statischen Build unter dem GitHub-Pages-Unterpfad.

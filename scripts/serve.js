@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { basename, extname } from 'node:path';
+import { extname } from 'node:path';
 
 const port = Number(process.env.PORT ?? 3000);
 const prefix = process.env.BASE_PATH ?? '/';
@@ -10,7 +10,7 @@ createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   const file = path.slice(prefix.length) || 'index.html';
   const type = types[extname(file)];
-  if (path.startsWith(prefix) && file === basename(file) && type) {
+  if (path.startsWith(prefix) && /^[\w-]+(?:\/[\w-]+)*\.[a-z]+$/.test(file) && type) {
     try {
       const body = await readFile(new URL(file, root));
       res.writeHead(200, { 'Content-Type': type.startsWith('text/') ? type + '; charset=utf-8' : type }).end(body);

@@ -1,5 +1,5 @@
 import { drawIcons } from './icons.js';
-import { residentProfiles } from './resident-profiles.js';
+import { activateGraphics } from './graphics.js';
 import { SimulationClock } from './simulation-clock.js';
 import { TrafficPresentation } from './traffic-presentation.js';
 import {
@@ -29,6 +29,7 @@ const tickTimeLabel = tick => {
 const serviceLabel = (index, until) => `Kabine ${index} bis ${tickTimeLabel(until)} in Wartung`;
 const floorLabel = floor => floor === 0 ? 'Erdgeschoss' : `Etage ${floor}`;
 const saveKey = 'highrise.save.v1';
+const graphics = activateGraphics();
 const grid = byId('tower-grid');
 const viewport = byId('viewport');
 const towerNav = byId('tower-nav');
@@ -99,7 +100,7 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
   byId('build-list').append(button);
   roomButtons.set(type, button);
 }
-drawIcons();
+drawIcons(graphics.icons);
 
 function positionBuildMenu() {
   if (compactView.matches) buildSheet.append(construction);
@@ -278,16 +279,23 @@ function drawTower() {
     if (floor === 0) {
       const lobby = document.createElement('div');
       lobby.className = 'lobby';
-      lobby.innerHTML = '<span>EMPFANG</span><i></i><i></i><i></i>';
+      lobby.innerHTML = '<span>EMPFANG</span>';
       row.append(lobby);
     } else {
+      if (row.classList.contains('sky')) {
+        const backdrop = document.createElement('div');
+        backdrop.className = 'sky-lobby';
+        backdrop.setAttribute('aria-hidden', 'true');
+        row.append(backdrop);
+      }
       for (const { type, start } of state.floors[floor]) {
         const room = document.createElement('div');
         room.className = `room ${type}`;
         const info = ROOM_TYPES[type];
         const label = type === 'condo' ? 'Eigentum' : type === 'security' ? 'Wache' : info.name;
         room.style.gridColumn = `${start + 1} / span ${info.width}`;
-        room.innerHTML = `<div class="interior" aria-hidden="true"><i></i><i></i><i></i></div><span aria-hidden="true">${label}</span>`;
+        room.style.setProperty('--art-room', graphics.roomArt(type));
+        room.innerHTML = `<span aria-hidden="true">${label}</span>`;
         row.append(room);
       }
     }
@@ -699,7 +707,7 @@ function renderTraffic(elapsed = 0) {
       const element = document.createElement('span');
       element.className = 'person-sprite';
       element.dataset.person = person.id;
-      element.style.setProperty('--avatar', ((Math.imul(person.id, 0x9E3779B1) >>> 0) % residentProfiles.length));
+      element.style.setProperty('--avatar', ((Math.imul(person.id, 0x9E3779B1) >>> 0) % graphics.profiles.length));
       dot = { element, motion: null };
       dots.set(person.id, dot);
       peopleLayer.append(element);
