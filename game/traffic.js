@@ -21,6 +21,9 @@ export const DEFAULTS = {
   cellsPerTick: 3,  // Gehgeschwindigkeit in Rasterfeldern
   cars: 1,          // Anzahl normaler Kabinen im Schacht
   express: 0,       // Anzahl Schnellkabinen (0–2) (hält nur in Etagen 0, 4, 8, …)
+  stairsMax: 3,     // so viele Etagen laufen genervte Wartende lieber über die Treppe
+  stairsStress: 30, // ab diesem Stress nehmen Wartende (Ziel höchstens stairsMax Etagen entfernt) die Treppe
+  stairTicks: 3,    // Gehzeit je Etage auf der Treppe
   giveUpStress: 70, // Wartende in der Lobby geben ab diesem Stress auf und gehen
   badDayStress: 75, // Raum mit diesem mittleren Spitzenstress hat einen schlechten Tag
   serviceChance: 0.35, // Wahrscheinlichkeit je Tag, dass eine Kabine zur Wartung ausfällt (ab 2 Kabinen)
@@ -44,7 +47,7 @@ function random(t) {
 const between = (t, from, to) => from + Math.floor(random(t) * (to - from + 1));
 const walkTicks = (t, distance) => Math.ceil(Math.abs(distance) / t.config.cellsPerTick);
 const dayTick = t => t.tick % TICKS_PER_DAY;
-const freshDay = () => ({ boardings: 0, waitSum: 0, waitMax: 0, queueMax: 0, stressMax: 0, tried: 0, giveUps: 0, visits: {} });
+const freshDay = () => ({ boardings: 0, waitSum: 0, waitMax: 0, queueMax: 0, stressMax: 0, tried: 0, giveUps: 0, stairs: 0, visits: {} });
 
 export function createTraffic(game, options = {}) {
   const { seed = 1, minute = 0, strikes = {}, ...config } = options;
@@ -76,7 +79,8 @@ const isIntegerBetween = (value, min, max) => Number.isSafeInteger(value) && val
 const isNonnegative = value => Number.isFinite(value) && value >= 0;
 const isVisits = visits => visits === undefined ||
   (visits && typeof visits === 'object' && !Array.isArray(visits) && Object.values(visits).every(isNonnegative));
-const isDay = day => day && Object.keys(freshDay()).every(key => key === 'visits' ? isVisits(day[key]) : isNonnegative(day[key]));
+const isDay = day => day && Object.keys(freshDay()).every(key => key === 'visits' ? isVisits(day[key]) :
+    key === 'stairs' ? day[key] === undefined || isNonnegative(day[key]) : isNonnegative(day[key]));
 
 // Ältere Spielstände starten den Verkehr zur gespeicherten Spielstunde neu.
 export function restoreTraffic(game, saved) {
@@ -339,7 +343,18 @@ function stepPerson(t, p) {
   p.stress = Math.min(100, Math.max(0, p.stress + delta));
   if (p.stress > p.peak) p.peak = p.stress;
   if (p.stress > t.day.stressMax) t.day.stressMax = p.stress;
-  if (p.state === 'waiting' && p.floor === 0 && p.stress >= t.config.giveUpStress) giveUp(t, p);
+  if (p.state === 'waiting' && !p.via && p.stress >= t.config.stairsStress &&
+      Math.abs(p.leg.floor - p.floor) <= t.config.stairsMax) takeStairs(t, p);
+  else if (p.state === 'waiting' && p.floor === 0 && p.stress >= t.config.giveUpStress) giveUp(t, p);
+}
+
+// Wer nur wenige Etagen weit will und schon genervt wartet, läuft über die Treppe (statt aufzugeben oder weiter zu warten).
+function takeStairs(t, p) {
+  removeFromTransport(t, p);
+  p.state = 'walking';
+  p.stage = 'final';
+  p.timer = Math.abs(p.leg.floor - p.floor) * t.config.stairTicks + walkTicks(t, SHAFT - p.leg.x);
+  t.day.stairs = (t.day.stairs ?? 0) + 1;
 }
 
 // Wer in der Lobby zu lange wartet, geht wieder: ein Ausfall für Miete und Zuverlässigkeit.
@@ -574,6 +589,7 @@ export function summary(t, { currentDay = false } = {}) {
     maxQueue: day.queueMax,
     peakStress: day.stressMax,
     giveUps: day.giveUps,
+    stairs: day.stairs ?? 0,
     riders: t.cars.reduce((n, car) => n + car.load.length, 0),
   };
 }
