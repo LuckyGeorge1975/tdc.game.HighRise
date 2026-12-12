@@ -1,9 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, buildFloor, buildRoom, advanceHour, hourlyNet, GOALS, ROOM_TYPES } from '../game/simulation.js';
+import { newGame as emptyGame, buildFloor, buildRoom, advanceHour, hourlyNet, GOALS, ROOM_TYPES } from '../game/simulation.js';
 import {
   SETTINGS_SECTIONS, defaultSettings, loadSettings, setSetting, getSetting, normalizeSetting, incomeMultiplier, isDefaultSettings,
 } from '../game/settings.js';
+
+// Eingerichteter Beispielturm (früher der Startzustand); das neue Spiel beginnt nur mit Erdgeschoss und Lobby.
+const newGame = () => ({
+  ...emptyGame(), cash: 42000,
+  floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }], [{ type: 'office', start: 6 }]],
+});
 
 const field = SETTINGS_SECTIONS.find(section => section.id === 'debug').fields.find(candidate => candidate.key === 'incomeMultiplier');
 

@@ -93,3 +93,8 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Feuer
 
 - `fire(state, day)` (zustandslos): ~6 % der Tage ab Tag 6 und ab 4 Etagen; Schaden `min(12000, Räume × 350)`, gemindert um `securityCoverage` (die Sicherheitszentrale dient auch als Brandwache, volle Abdeckung = sofort gelöscht). Bei Schaden −2 Zufriedenheit. Nur Meldung im Verlauf; abschaltbar über `state.dayEvents`.
+
+## Spielstart
+
+- `newGame()` liefert nur Erdgeschoss (mit Lobby neben dem Aufzugsschacht) und 40000 € Startkapital; Etagen und Räume baut der Spieler selbst (Bot `npm run early`: erstes Ziel ca. Stunde 110).
+- Tests nutzen einen eingerichteten Beispielturm (`newGame` in den Testdateien baut auf `emptyGame` auf). Playwright seedet ihn per `beforeEach`; eigene Spielstände setzen `sessionStorage['eigener-stand']`, damit nur der erste Seitenaufruf überschreibt.
