@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { residentProfiles } from '../game/resident-profiles.js';
+import { residentProfiles } from '../game/graphics/linie-farbe/resident-profiles.js';
 
 // Usage: node scripts/pack-resident-sprites.js standing.png step-a.png step-b.png
 // The three sheets contain the same 30 figures in a 6 × 5 grid.
@@ -141,4 +141,4 @@ for (const [index, profile] of residentProfiles.entries()) {
   place(idle, index, 5);
 }
 magick(['-size', `${atlasWidth}x${atlasHeight}`, '-depth', '8', 'rgba:-', '-strip',
-  fileURLToPath(new URL('../game/residents.png', import.meta.url))], atlas);
+  fileURLToPath(new URL('../game/graphics/linie-farbe/residents.png', import.meta.url))], atlas);

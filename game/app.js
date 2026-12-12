@@ -1,5 +1,5 @@
 import { drawIcons } from './icons.js';
-import { residentProfiles } from './resident-profiles.js';
+import { activateGraphics } from './graphics.js';
 import { SimulationClock } from './simulation-clock.js';
 import { SETTINGS_KEY, loadSettings, incomeMultiplier } from './settings.js';
 import { initSettingsUI, saveSettings } from './settings-ui.js';
@@ -10,6 +10,7 @@ import {
   upgradeLift, upgradeExpress, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
   unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
+  condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes,
@@ -30,6 +31,7 @@ const tickTimeLabel = tick => {
 const serviceLabel = (index, until) => `Kabine ${index} bis ${tickTimeLabel(until)} in Wartung`;
 const floorLabel = floor => floor === 0 ? 'Erdgeschoss' : `Etage ${floor}`;
 const saveKey = 'highrise.save.v1';
+const graphics = activateGraphics();
 const grid = byId('tower-grid');
 const viewport = byId('viewport');
 const towerNav = byId('tower-nav');
@@ -91,13 +93,14 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
   button.type = 'button';
   button.className = 'tool room-tool';
   const hourly = info.upkeep ? `−${rentPerHour(info.upkeep)}` : rentPerHour(info.income);
+  const capacity = `${numbers.format(info.people)} Pers.`;
   button.innerHTML = `
     <span class="tool-icon ${type}" data-icon="${info.icon}"></span>
     <span class="tool-copy"><strong>${info.name}</strong><small></small></span>
     <b></b>
-    <span class="room-stats">${numbers.format(info.people)} Pers. · ${hourly}</span>
+    <span class="room-stats">${capacity} · ${type === 'condo' ? `${rentPerHour(info.soldIncome)} nach Verkauf` : hourly}</span>
     ${type === 'housekeeping' ? `<span class="room-forecast">Betreut bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels</span>` : ''}
-    ${info.visitors ? '<span class="room-forecast"></span>' : ''}`;
+    ${info.visitors || type === 'condo' || type === 'security' ? '<span class="room-forecast"></span>' : ''}`;
   button.addEventListener('click', () => {
     selectTool(type);
     closeBuildSheet();
@@ -105,7 +108,7 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
   byId('build-list').append(button);
   roomButtons.set(type, button);
 }
-drawIcons();
+drawIcons(graphics.icons);
 
 function positionBuildMenu() {
   if (compactView.matches) buildSheet.append(construction);
@@ -159,7 +162,7 @@ function selectTool(type) {
   selected = type;
   clearPreview();
   const starts = updateTools();
-  if (type === 'demolish') announce('Wähle einen Raum für den Abriss. Du erhältst die halben Baukosten zurück.');
+  if (type === 'demolish') announce('Wähle einen Raum für den Abriss. Verkaufte Eigentumswohnungen bringen 0 € Gutschrift.');
   else if (!type) announce('Bauwerkzeug abgewählt.');
   else if (state.cash < ROOM_TYPES[type].cost) announce('Das Baubudget reicht nicht aus.', true);
   else if (!starts) announce('Kein freier Platz für diesen Raum. Baue eine Etage oder wähle einen schmaleren Raum.', true);
@@ -191,6 +194,10 @@ function updateTools() {
       button.querySelector('.room-forecast').textContent = demand
         ? `Prognose ${rentPerHour(info.income * demand)}`
         : 'Ohne Kundschaft · 0 €/h';
+    } else if (type === 'condo') {
+      button.querySelector('.room-forecast').textContent = `Aktueller Verkaufspreis ${money(condoPrice(state, incomeMultiplier(settings)))} · ab ${CONDO_SALE_HOURS} Spielstunden`;
+    } else if (type === 'security') {
+      button.querySelector('.room-forecast').textContent = `Schützt bis zu ${SECURITY_FLOORS} Etagen · aktuell ${Math.round(securityCoverage(state) * 100)} % abgedeckt`;
     }
   }
   byId('floor-build').disabled = state.floors.length >= MAX_FLOORS;
@@ -283,14 +290,23 @@ function drawTower() {
     if (floor === 0) {
       const lobby = document.createElement('div');
       lobby.className = 'lobby';
-      lobby.innerHTML = '<span>EMPFANG</span><i></i><i></i><i></i>';
+      lobby.innerHTML = '<span>EMPFANG</span>';
       row.append(lobby);
     } else {
+      if (row.classList.contains('sky')) {
+        const backdrop = document.createElement('div');
+        backdrop.className = 'sky-lobby';
+        backdrop.setAttribute('aria-hidden', 'true');
+        row.append(backdrop);
+      }
       for (const { type, start } of state.floors[floor]) {
         const room = document.createElement('div');
         room.className = `room ${type}`;
-        room.style.gridColumn = `${start + 1} / span ${ROOM_TYPES[type].width}`;
-        room.innerHTML = `<div class="interior"><i></i><i></i><i></i></div><span>${ROOM_TYPES[type].name}</span>`;
+        const info = ROOM_TYPES[type];
+        const label = type === 'condo' ? 'Eigentum' : type === 'security' ? 'Wache' : info.name;
+        room.style.gridColumn = `${start + 1} / span ${info.width}`;
+        room.style.setProperty('--art-room', graphics.roomArt(type));
+        room.innerHTML = `<span aria-hidden="true">${label}</span>`;
         row.append(room);
       }
     }
@@ -457,11 +473,26 @@ function updateRoomDetails() {
     return;
   }
   const info = ROOM_TYPES[room.type];
+  const condo = room.type === 'condo';
+  const sold = condo && room.soldAt !== undefined;
+  const rent = sold ? info.soldIncome : info.income;
   const strikes = state.strikes[`${floor}:${room.start}`] ?? 0;
   byId('room-title').textContent = `${info.name} · ${floorLabel(floor)}`;
   byId('room-people').textContent = `${info.people} Pers.`;
-  byId('room-rent-label').textContent = info.upkeep ? 'Unterhalt' : 'Basismiete';
-  byId('room-rent').textContent = rentPerHour(info.upkeep ?? info.income);
+  byId('room-rent-label').textContent = info.upkeep ? 'Unterhalt' : condo ? 'Laufende Einnahmen' : 'Basismiete';
+  byId('room-rent').textContent = rentPerHour(info.upkeep ?? rent);
+  byId('room-sale-row').hidden = !condo;
+  if (condo) {
+    const remaining = Math.max(0, CONDO_SALE_HOURS - (state.hour - (room.since ?? state.hour)));
+    const reliability = liveStats(traffic).reliability;
+    const requirements = [];
+    if (remaining) requirements.push(`noch ${remaining} h bis zum frühesten Verkauf`);
+    if (state.satisfaction < CONDO_MIN_SATISFACTION) requirements.push(`mind. ${CONDO_MIN_SATISFACTION} % Zufriedenheit`);
+    if (reliability < CONDO_MIN_RELIABILITY) requirements.push(`mind. ${CONDO_MIN_RELIABILITY * 100} % zuverlässige Fahrten`);
+    byId('room-sale').textContent = sold ? 'Verkauft' : money(condoPrice(state, incomeMultiplier(settings)));
+    byId('room-sale-hint').textContent = sold ? 'Keine Gutschrift beim Abriss.' :
+      requirements.length ? requirements.join(' · ') : 'Verkaufsbereit. Abrechnung zur nächsten Spielstunde.';
+  }
   const factor = dayEvent(state)?.factor[room.type] ?? 1;
   const hotel = room.type === 'hotel';
   const coverage = hotel ? serviceCoverage(state) : 1;
@@ -469,15 +500,17 @@ function updateRoomDetails() {
   byId('room-forecast-row').hidden = !info.visitors && factor === 1 && hotelFactor === 1;
   const measured = info.visitors ? liveStats(traffic).venueFill[venueKey(floor, room)] : undefined;
   const fill = info.visitors ? measured ?? venueDemand(state) : 1;
-  byId('room-forecast').textContent = rentPerHour(info.income * factor * fill * hotelFactor);
+  byId('room-forecast').textContent = rentPerHour(rent * factor * fill * hotelFactor);
   const sources = [];
   if (info.visitors) sources.push(measured === undefined ? 'Nachfrageprognose' : 'Gemessene Besuche');
   if (factor !== 1) sources.push('Tagesereignis');
   if (hotelFactor !== 1) sources.push('Hotelbetreuung');
   byId('room-rent-source').textContent = sources.join(' · ');
-  byId('room-service-row').hidden = !hotel && room.type !== 'housekeeping';
-  byId('room-service').textContent = hotel ? `${numbers.format(Math.round(100 * coverage))} % abgedeckt` :
-    `Bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels`;
+  const security = room.type === 'security';
+  byId('room-service-row').hidden = !hotel && !security && room.type !== 'housekeeping';
+  byId('room-service-label').textContent = security ? 'Einbruchschutz im Turm' : 'Hotelbetreuung';
+  byId('room-service').textContent = security ? `${Math.round(securityCoverage(state) * 100)} % abgedeckt` :
+    hotel ? `${Math.round(100 * coverage)} % abgedeckt` : `Bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels`;
   byId('room-visits-row').hidden = !info.visitors;
   if (info.visitors) {
     const visits = venueVisits(traffic, floor, room);
@@ -527,7 +560,9 @@ grid.addEventListener('click', event => {
   const result = demolished ? demolishRoom(state, floor, column) : buildRoom(state, selected, floor, column);
   let success = '';
   if (!result) {
-    success = demolished ? `Etage ${floor}: Abrissgutschrift +${money(state.lastDemolition.refund)}.` :
+    const refund = state.lastDemolition?.refund;
+    success = demolished ? (refund ? `Etage ${floor}: Abrissgutschrift +${money(refund)}.` :
+      `Etage ${floor}: Eigentumswohnung ohne Gutschrift abgerissen.`) :
       `${ROOM_TYPES[selected].name} in Etage ${floor} eröffnet.`;
   }
   if (demolished && !result) selected = null;
@@ -683,7 +718,7 @@ function renderTraffic(elapsed = 0) {
       const element = document.createElement('span');
       element.className = 'person-sprite';
       element.dataset.person = person.id;
-      element.style.setProperty('--avatar', ((Math.imul(person.id, 0x9E3779B1) >>> 0) % residentProfiles.length));
+      element.style.setProperty('--avatar', ((Math.imul(person.id, 0x9E3779B1) >>> 0) % graphics.profiles.length));
       dot = { element, motion: null };
       dots.set(person.id, dot);
       peopleLayer.append(element);
@@ -814,6 +849,7 @@ initSettingsUI({
   onChange: () => {
     saveSettings(settings);
     updateHud();
+    updateTools();
   },
 });
 byId('help-open').addEventListener('click', () => help.showModal());

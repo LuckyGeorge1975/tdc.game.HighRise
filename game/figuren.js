@@ -1,8 +1,8 @@
-import { residentProfiles } from './resident-profiles.js';
+import { activateGraphics } from './graphics.js';
 
 const gallery = document.getElementById('resident-gallery');
 const control = document.getElementById('gallery-play');
-residentProfiles.forEach(({ name, age, gender, origin }, index) => {
+activateGraphics().profiles.forEach(({ name, age, gender, origin }, index) => {
   const tile = document.createElement('li');
   const sprite = document.createElement('span');
   sprite.className = 'person-sprite';
