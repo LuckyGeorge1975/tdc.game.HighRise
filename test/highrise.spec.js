@@ -316,3 +316,24 @@ test('Der Tab holt die Zeit einmalig nach und respektiert die Spielpause', async
   expect((await savedGame()).traffic.tick).toBe(afterLongBreak.traffic.tick);
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('Der Schnellaufzug lässt sich zweimal bauen, danach ist der Schacht voll', async ({ page }) => {
+  const game = { ...newGame(), speed: 0, cash: 100000 };
+  while (game.floors.length < 9) game.floors.push([]);
+  await page.addInitScript(saved => localStorage.setItem('highrise.save.v1', saved), JSON.stringify(game));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
+  const button = page.locator('#express-build');
+  await expect(button.locator('#express-price')).toHaveText('15.000 €');
+  await button.click();
+  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
+  await expect(button.locator('#express-label')).toContainText('1 von 2');
+  await expect(button.locator('#express-price')).toHaveText('24.000 €');
+  await button.click();
+  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
+  await expect(button).toBeDisabled();
+  await expect(button.locator('#express-price')).toHaveText('Voll');
+  await expect(page.locator('.lift-car.express')).toHaveCount(2);
+  await expect(page.locator('#capacity')).toContainText('2 × Express');
+});

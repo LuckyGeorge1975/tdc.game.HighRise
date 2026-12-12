@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, venueKey, roomCenter,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, venueKey, roomCenter,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -279,8 +279,12 @@ test('Spielstände ohne Schnellaufzug-Feld bleiben ladbar, ungültige Werte nich
   const old = newGame();
   delete old.express;
   assert.equal(loadGame(JSON.stringify(old)).express, 0);
-  old.express = 2;
-  assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
+  old.express = EXPRESS_MAX;
+  assert.equal(loadGame(JSON.stringify(old)).express, EXPRESS_MAX);
+  for (const bad of [EXPRESS_MAX + 1, -1, 1.5, '1']) {
+    old.express = bad;
+    assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
+  }
 });
 
 test('Gemessene Auslastung ersetzt die Erwartung nur für das jeweilige Lokal', () => {
@@ -300,4 +304,24 @@ test('Gemessene Auslastung ersetzt die Erwartung nur für das jeweilige Lokal', 
   const rent = ROOM_TYPES.cafe.income * (0.55 + game.satisfaction / 200);
   assert.ok(Math.abs((full - empty) - rent) <= 1);
   assert.equal(hourlyNet(game, 1, {}), base);
+});
+
+test('Die zweite Schnellkabine kostet mehr, bringt weitere 6 €/h Unterhalt und ist die letzte', () => {
+  const state = newGame();
+  state.cash = 1e6;
+  while (state.floors.length < EXPRESS_MIN_FLOORS) buildFloor(state);
+  assert.equal(upgradeExpress(state), '');
+  const one = hourlyNet(state);
+  state.cash = EXPRESS_COSTS[1] - 1;
+  assert.ok(upgradeExpress(state));
+  assert.equal(state.express, 1);
+  state.cash = EXPRESS_COSTS[1];
+  assert.equal(upgradeExpress(state), '');
+  assert.equal(state.cash, 0);
+  assert.equal(state.express, 2);
+  assert.equal(hourlyNet(state), one - 6);
+  state.cash = 1e6;
+  assert.ok(upgradeExpress(state));
+  assert.equal(state.express, 2);
+  assert.deepEqual(loadGame(JSON.stringify(state)), state);
 });

@@ -530,3 +530,44 @@ test('Gemittelte Besuche überstehen das Speichern, alte Stände ohne Mittelwert
   saved.visitAvg = { '1:1': -2 };
   assert.equal(restoreTraffic(game, saved), null);
 });
+
+test('Zwei Schnellkabinen halten nur in Sky-Lobbys, werden nie gewartet und lassen sich speichern', () => {
+  const game = tower(13);
+  game.express = 2;
+  game.lift = 2;
+  const traffic = createTraffic(game, { seed: 2, cars: 2, express: 2, serviceChance: 1 });
+  const express = traffic.cars.filter(car => car.express);
+  assert.equal(express.length, 2);
+  assert.equal(traffic.cars.length, 4);
+  for (let i = 0; i < 2 * TICKS_PER_DAY; i++) {
+    tick(traffic);
+    for (const car of express) {
+      assert.ok(!car.service);
+      if (car.phase === 'doors') assert.equal(car.floor % 4, 0);
+    }
+    if (i % 600 === 0) checkInvariants(traffic);
+  }
+  assert.ok(express.every(car => car.load.length >= 0));
+  game.hour = Math.floor(traffic.tick / TICKS_PER_HOUR);
+  const restored = restoreTraffic(game, JSON.parse(JSON.stringify(traffic)));
+  assert.equal(restored.cars.filter(car => car.express).length, 2);
+  game.express = 1;
+  assert.equal(restoreTraffic(game, JSON.parse(JSON.stringify(traffic))), null);
+  setCars(traffic, 2, 1);
+  assert.equal(traffic.cars.filter(car => car.express).length, 2);
+});
+
+test('Zwei Schnellkabinen sind im Verkehr nicht schlechter als eine', () => {
+  const stats = express => {
+    const game = tower(16);
+    game.lift = 2;
+    game.express = express;
+    const traffic = createTraffic(game, { seed: 2, cars: 2, express, serviceChance: 0 });
+    run(traffic, 2 * TICKS_PER_DAY);
+    return summary(traffic);
+  };
+  const one = stats(1);
+  const two = stats(2);
+  assert.ok(two.avgWaitMinutes <= one.avgWaitMinutes, `${two.avgWaitMinutes} > ${one.avgWaitMinutes}`);
+  assert.ok(two.giveUps <= one.giveUps);
+});

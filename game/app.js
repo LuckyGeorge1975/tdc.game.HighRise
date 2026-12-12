@@ -2,7 +2,7 @@ import { drawIcons } from './icons.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
+  upgradeLift, upgradeExpress, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
   unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
 } from './simulation.js';
 import {
@@ -181,9 +181,10 @@ function updateTools() {
   byId('lift-build').disabled = state.lift >= MAX_LIFT;
   byId('lift-price').textContent = state.lift >= MAX_LIFT ? 'Maximum' : money(state.lift * LIFT_COST);
   const expressTall = state.floors.length >= EXPRESS_MIN_FLOORS;
-  byId('express-build').disabled = Boolean(state.express);
-  byId('express-price').textContent = state.express ? 'Gebaut' : money(EXPRESS_COST);
-  byId('express-label').textContent = state.express ? `Hält alle ${EXPRESS_EVERY} Etagen` :
+  const expressFull = state.express >= EXPRESS_MAX;
+  byId('express-build').disabled = expressFull;
+  byId('express-price').textContent = expressFull ? 'Voll' : money(EXPRESS_COSTS[state.express]);
+  byId('express-label').textContent = state.express ? `${state.express} von ${EXPRESS_MAX} · hält alle ${EXPRESS_EVERY} Etagen` :
     expressTall ? `Hält alle ${EXPRESS_EVERY} Etagen` : `Ab ${EXPRESS_MIN_FLOORS} Stockwerken`;
   const cabLabel = state.lift === 1 ? '1 Kabine' : `${state.lift} Kabinen`;
   byId('lift-label').textContent = state.lift < MAX_LIFT ? `${cabLabel} · +${traffic.config.carCapacity} Plätze` : cabLabel;
@@ -483,7 +484,7 @@ grid.addEventListener('click', event => {
 });
 byId('floor-build').addEventListener('click', addFloor);
 byId('express-build').addEventListener('click', () => {
-  if (finishAction(upgradeExpress(state), 'Schnellaufzug gebaut.')) {
+  if (finishAction(upgradeExpress(state), state.express > 1 ? 'Zweite Schnellkabine gebaut.' : 'Schnellaufzug gebaut.')) {
     drawTower();
     closeBuildSheet();
   }
@@ -641,7 +642,7 @@ function updateTrafficInfo() {
   const available = locals - service.length;
   byId('capacity').textContent = (service.length
     ? `${available} von ${locals} in Betrieb`
-    : `${available} × ${traffic.config.carCapacity} Plätze`) + (locals < traffic.cars.length ? ' + Express' : '');
+    : `${available} × ${traffic.config.carCapacity} Plätze`) + (locals < traffic.cars.length ? ` + ${traffic.cars.length - locals > 1 ? `${traffic.cars.length - locals} × ` : ''}Express` : '');
   const serviceStatus = byId('lift-service');
   const serviceMessage = service.join(' · ');
   if (serviceStatus.textContent !== serviceMessage) serviceStatus.textContent = serviceMessage;

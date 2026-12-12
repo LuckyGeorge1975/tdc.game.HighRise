@@ -4,7 +4,9 @@ export const MAX_FLOORS = 16;
 export const FLOOR_COST = 6000;
 export const LIFT_COST = 9000;
 export const MAX_LIFT = 3;
-export const EXPRESS_COST = 15000;
+export const EXPRESS_COSTS = [15000, 24000];   // erste und zweite Schnellkabine
+export const EXPRESS_MAX = EXPRESS_COSTS.length;
+export const EXPRESS_COST = EXPRESS_COSTS[0];
 export const EXPRESS_MIN_FLOORS = 8;
 // Der Schnellaufzug hält nur im Erdgeschoss und in jeder vierten Etage (Sky-Lobbys).
 export const EXPRESS_EVERY = 4;
@@ -167,12 +169,14 @@ export function upgradeLift(state) {
 }
 
 export function upgradeExpress(state) {
-  if (state.express) return 'Der Schnellaufzug ist bereits gebaut.';
+  if (state.express >= EXPRESS_MAX) return 'Mehr Schnellkabinen passen nicht in den Schacht.';
   if (state.floors.length < EXPRESS_MIN_FLOORS) return `Der Schnellaufzug lohnt sich erst ab ${EXPRESS_MIN_FLOORS} Stockwerken.`;
-  if (state.cash < EXPRESS_COST) return 'Das Baubudget reicht nicht aus.';
-  state.cash -= EXPRESS_COST;
-  state.express = 1;
-  appendEvent(state, 'Schnellaufzug gebaut: Er hält nur im Erdgeschoss und in jeder vierten Etage.');
+  const cost = EXPRESS_COSTS[state.express];
+  if (state.cash < cost) return 'Das Baubudget reicht nicht aus.';
+  state.cash -= cost;
+  state.express++;
+  appendEvent(state, state.express === 1 ? 'Schnellaufzug gebaut: Er hält nur im Erdgeschoss und in jeder vierten Etage.' :
+    'Zweite Schnellkabine gebaut: Sie fährt im selben Takt und entlastet die Sky-Lobbys.');
   return '';
 }
 
@@ -233,7 +237,7 @@ export function loadGame(raw) {
         !Array.isArray(saved.floors[0]) || saved.floors[0].length ||
         !Number.isSafeInteger(saved.cash) || !Number.isSafeInteger(saved.hour) || saved.hour < 0 ||
         !Number.isInteger(saved.lift) || saved.lift < 1 || saved.lift > MAX_LIFT ||
-        (saved.express !== undefined && saved.express !== 0 && saved.express !== 1) ||
+        (saved.express !== undefined && !(Number.isInteger(saved.express) && saved.express >= 0 && saved.express <= EXPRESS_MAX)) ||
         !Number.isInteger(saved.milestone) || saved.milestone < 0 || saved.milestone > GOALS.length ||
         !Number.isInteger(saved.satisfaction) || saved.satisfaction < 0 || saved.satisfaction > 100 ||
         !Number.isInteger(saved.queue) || saved.queue < 0 || ![0, 1, 3].includes(saved.speed)) return newGame();

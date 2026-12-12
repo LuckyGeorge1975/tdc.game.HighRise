@@ -20,7 +20,7 @@ export const DEFAULTS = {
   moveTicks: 1,     // Fahrzeit je Etage
   cellsPerTick: 3,  // Gehgeschwindigkeit in Rasterfeldern
   cars: 1,          // Anzahl normaler Kabinen im Schacht
-  express: 0,       // 1 = zusätzlich ein Schnellaufzug (hält nur in Etagen 0, 4, 8, …)
+  express: 0,       // Anzahl Schnellkabinen (0–2) (hält nur in Etagen 0, 4, 8, …)
   giveUpStress: 70, // Wartende in der Lobby geben ab diesem Stress auf und gehen
   badDayStress: 75, // Raum mit diesem mittleren Spitzenstress hat einen schlechten Tag
   serviceChance: 0.35, // Wahrscheinlichkeit je Tag, dass eine Kabine zur Wartung ausfällt (ab 2 Kabinen)
@@ -64,7 +64,7 @@ export function createTraffic(game, options = {}) {
 export function setCars(t, count, express = 0) {
   const locals = () => t.cars.filter(car => !car.express).length;
   while (locals() < count) t.cars.push({ floor: 0, dir: 0, load: [], phase: 'idle', timer: 0, step: 1 });
-  if (express && !t.cars.some(car => car.express)) {
+  while (t.cars.filter(car => car.express).length < express) {
     t.cars.push({ floor: 0, dir: 0, load: [], phase: 'idle', timer: 0, step: 1, express: true });
   }
   t.config.cars = locals();
