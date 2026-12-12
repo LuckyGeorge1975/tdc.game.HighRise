@@ -60,6 +60,7 @@ export function serviceCoverage(state) {
   const keepers = rooms.filter(room => room.type === 'housekeeping').length;
   return hotels ? Math.min(1, keepers * HOTELS_PER_HOUSEKEEPING / hotels) : 1;
 }
+export const hotelServiceFactor = coverage => HOTEL_MIN_SERVICE + (1 - HOTEL_MIN_SERVICE) * coverage;
 
 export const AMENITIES = ['cafe', 'restaurant', 'cinema'];
 // Tag 1 ist ein Montag. Büros arbeiten nur werktags, Wohnungen sind am Wochenende lebhafter.
@@ -236,7 +237,7 @@ export function dayEvent(state, day = Math.floor(state.hour / 24)) {
 export function hourlyNet(state, reliability = 1, venueFill) {
   const demand = venueDemand(state);
   const event = dayEvent(state);
-  const hotelService = HOTEL_MIN_SERVICE + (1 - HOTEL_MIN_SERVICE) * serviceCoverage(state);
+  const hotelService = hotelServiceFactor(serviceCoverage(state));
   let rent = 0;
   let upkeep = 0;
   state.floors.forEach((floor, level) => {
