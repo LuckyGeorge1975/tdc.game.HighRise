@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, venueKey, roomCenter,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, AMENITIES, venueKey, roomCenter, dayEvent, DAY_EVENTS,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -123,9 +123,12 @@ test('Stadtziele sind erreichbar, Prämien einmalig und das Café wird freigesch
       }
     }
     const before = state.cash;
-    advanceHour(state);
+    const index = state.milestone;
+    for (let hours = 0; state.milestone === index && hours < 60; hours++) advanceHour(state);
+    assert.equal(state.milestone, index + 1, goal.title);
     assert.ok(state.cash >= before + goal.reward);
   }
+  assert.match(state.history[0].message, /Alle Stadtziele erreicht/);
   assert.equal(state.milestone, GOALS.length);
   assert.equal(buildRoom(state, 'cafe', 1, 3), '');
   const before = state.cash;
@@ -324,4 +327,84 @@ test('Die zweite Schnellkabine kostet mehr, bringt weitere 6 €/h Unterhalt und
   assert.ok(upgradeExpress(state));
   assert.equal(state.express, 2);
   assert.deepEqual(loadGame(JSON.stringify(state)), state);
+});
+
+test('Das Endziel verlangt einen dichten Turm und Spielstände mit vier Zielen laden weiter', () => {
+  const last = GOALS.at(-1);
+  assert.equal(GOALS.length, 5);
+  assert.ok(last.floors === MAX_FLOORS && last.population > GOALS.at(-2).population && last.reward > GOALS.at(-2).reward);
+  const old = newGame();
+  old.milestone = 4;
+  assert.equal(loadGame(JSON.stringify(old)).milestone, 4);
+  old.milestone = GOALS.length;
+  assert.equal(loadGame(JSON.stringify(old)).milestone, GOALS.length);
+  old.milestone = GOALS.length + 1;
+  assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
+});
+
+function eventTower() {
+  const state = newGame();
+  state.cash = 1e9;
+  state.milestone = 4;
+  while (state.floors.length < 5) buildFloor(state);
+  for (let floor = 1; floor < 5; floor++) {
+    state.floors[floor] = [];
+    for (const [type, column] of [['office', 0], ['flat', 9], ['cafe', 6], ['hotel', 6]]) buildRoom(state, type, floor, column);
+  }
+  return state;
+}
+
+test('Tagesereignisse sind reproduzierbar, ruhen die ersten Tage und betreffen nur passende Räume', () => {
+  const state = eventTower();
+  const days = Array.from({ length: 200 }, (_, day) => dayEvent(state, day));
+  assert.deepEqual(days.slice(0, 2), [null, null]);
+  assert.deepEqual(days, Array.from({ length: 200 }, (_, day) => dayEvent(state, day)));
+  const withEvent = days.filter(Boolean);
+  assert.ok(withEvent.length > 40 && withEvent.length < 90, String(withEvent.length));
+  assert.equal(new Set(withEvent.map(event => event.id)).size, DAY_EVENTS.length);
+
+  const day = days.findIndex(event => event?.id === 'slump');
+  state.hour = day * 24 + 12;
+  const slump = hourlyNet(state);
+  state.dayEvents = false;
+  assert.ok(slump < hourlyNet(state));
+  state.dayEvents = true;
+  state.floors = state.floors.map(floor => floor.filter(room => room.type !== 'office'));
+  assert.equal(dayEvent(state, day), null);     // ohne Büros gibt es keine Flaute
+});
+
+test('Ein Ereignis wird zu Tagesbeginn in der Chronik gemeldet', () => {
+  const state = eventTower();
+  const day = Array.from({ length: 100 }, (_, index) => index).find(index => dayEvent(state, index));
+  state.hour = day * 24 - 1;
+  advanceHour(state);
+  const event = dayEvent(state, day);
+  assert.ok(state.history.some(entry => entry.message.startsWith(event.title)));
+  state.dayEvents = false;
+  state.hour = day * 24 - 1;
+  advanceHour(state);
+  assert.match(state.history[0].message, /^Tag \d+ beginnt\./);
+});
+
+test('Das Ereignisfeld ist optional beim Laden und muss ein Wahrheitswert sein', () => {
+  const old = newGame();
+  delete old.dayEvents;
+  assert.equal(loadGame(JSON.stringify(old)).dayEvents, true);
+  old.dayEvents = false;
+  assert.equal(loadGame(JSON.stringify(old)).dayEvents, false);
+  old.dayEvents = 'ja';
+  assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
+});
+
+test('Das Kino ist das Belohnungsgebäude des vierten Stadtziels und zählt als Annehmlichkeit', () => {
+  const state = newGame();
+  state.cash = 1e6;
+  state.floors = [[], []];
+  state.milestone = 3;
+  assert.match(buildRoom(state, 'cinema', 1, 0), /Stadtziel/);
+  state.milestone = 4;
+  assert.equal(buildRoom(state, 'cinema', 1, 0), '');
+  assert.deepEqual(unlockedBy(4), ['Kino']);
+  assert.ok(AMENITIES.includes('cinema'));
+  assert.ok(venueDemand(state) < 1);
 });

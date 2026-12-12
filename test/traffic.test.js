@@ -571,3 +571,92 @@ test('Zwei Schnellkabinen sind im Verkehr nicht schlechter als eine', () => {
   assert.ok(two.avgWaitMinutes <= one.avgWaitMinutes, `${two.avgWaitMinutes} > ${one.avgWaitMinutes}`);
   assert.ok(two.giveUps <= one.giveUps);
 });
+
+test('Genervte Wartende laufen kurze Strecken über die Treppe, lange nie', () => {
+  const game = tower(12);
+  const traffic = createTraffic(game, { seed: 1, cars: 1 });
+  let stairs = 0;
+  for (let i = 0; i < 2 * TICKS_PER_DAY; i++) {
+    const before = traffic.day.stairs;
+    const waiting = new Map(Object.values(traffic.waiting).flat().map(id => [id, traffic.persons.find(p => p.id === id)]));
+    tick(traffic);
+    if (traffic.day.stairs > before) {
+      for (const [id, person] of waiting) {
+        if (person.state === 'walking' && person.stage === 'final' && person.floor !== person.leg.floor) {
+          stairs++;
+          assert.ok(Math.abs(person.leg.floor - person.floor) <= traffic.config.stairsMax);
+          assert.ok(person.stress >= traffic.config.stairsStress, `Stress ${person.stress}`);
+          assert.ok(!traffic.waiting[person.floor]?.includes(id));
+        }
+      }
+    }
+    if (i % 400 === 0) checkInvariants(traffic);
+  }
+  assert.ok(stairs > 0);
+  checkInvariants(traffic);
+});
+
+test('Die Treppe entlastet überlastete Türme und lässt sich abschalten', () => {
+  const stats = stairsMax => {
+    const traffic = createTraffic(tower(12), { seed: 1, cars: 1, stairsMax });
+    run(traffic, 2 * TICKS_PER_DAY);
+    return { ...summary(traffic), stairs: traffic.day.stairs + (traffic.lastDay?.stairs ?? 0) };
+  };
+  const off = stats(0);
+  const on = stats(3);
+  assert.equal(off.stairs, 0);
+  assert.ok(on.stairs > 0);
+  assert.ok(on.giveUps < off.giveUps, `${on.giveUps} >= ${off.giveUps}`);
+});
+
+test('Alte Verkehrsstände ohne Treppenzähler laden weiter', () => {
+  const game = tower(5);
+  const traffic = createTraffic(game, { seed: 3, cars: 1 });
+  run(traffic, at(10), true);
+  game.hour = Math.floor(traffic.tick / TICKS_PER_HOUR);
+  const saved = JSON.parse(JSON.stringify(traffic));
+  delete saved.day.stairs;
+  assert.ok(restoreTraffic(game, saved));
+  saved.day.stairs = -1;
+  assert.equal(restoreTraffic(game, saved), null);
+});
+
+function cinemaTower(floors = 8) {
+  const game = tower(floors);
+  game.milestone = 5;
+  game.floors[floors - 1] = [];
+  assert.equal(buildRoom(game, 'cinema', floors - 1, 0), '');
+  return game;
+}
+
+test('Das Kino lockt Gäste zu festen Vorstellungen, nicht zum Mittagessen', () => {
+  const game = cinemaTower();
+  const traffic = createTraffic(game, { seed: 2, cars: 2 });
+  const cinema = traffic.venues.find(v => v.kind === 'cinema');
+  const staff = traffic.persons.filter(p => p.kind === 'cinema');
+  assert.equal(staff.length, 4);
+  const arrivals = [];
+  for (let i = 0; i < TICKS_PER_DAY; i++) {
+    const before = traffic.persons.map(p => p.state === 'walking' || p.state === 'waiting' || p.state === 'riding');
+    tick(traffic);
+    traffic.persons.forEach((p, index) => {
+      if (!before[index] || p.kind === 'cinema') return;
+      if (p.state === 'idle' && p.floor === cinema.floor && p.x === cinema.x) arrivals.push(Math.floor(traffic.tick / TICKS_PER_MINUTE));
+    });
+  }
+  assert.ok(arrivals.length > 10, String(arrivals.length));
+  assert.ok(arrivals.every(minute => (minute >= 18 * 60 + 10 && minute < 19 * 60 + 30) || (minute >= 20 * 60 + 40 && minute < 22 * 60)), arrivals.join());
+  const visits = traffic.lastDay.visits[`${cinema.floor}:${cinema.x}`];
+  assert.equal(visits, arrivals.length);
+});
+
+test('Ein Turm nur mit Kino und ohne Ausflugsziele bleibt stabil', () => {
+  const game = newGame();
+  game.milestone = 5;
+  game.cash = 1e9;
+  game.floors = [[], []];
+  buildRoom(game, 'cinema', 1, 0);
+  const traffic = createTraffic(game, { seed: 1, cars: 1 });
+  run(traffic, 2 * TICKS_PER_DAY, true);
+  assert.deepEqual(Object.keys(traffic.persons.reduce((kinds, p) => ({ ...kinds, [p.kind]: 1 }), {})), ['cinema']);
+});

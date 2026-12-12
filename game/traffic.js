@@ -21,6 +21,9 @@ export const DEFAULTS = {
   cellsPerTick: 3,  // Gehgeschwindigkeit in Rasterfeldern
   cars: 1,          // Anzahl normaler Kabinen im Schacht
   express: 0,       // Anzahl Schnellkabinen (0–2) (hält nur in Etagen 0, 4, 8, …)
+  stairsMax: 3,     // so viele Etagen laufen genervte Wartende lieber über die Treppe
+  stairsStress: 30, // ab diesem Stress nehmen Wartende (Ziel höchstens stairsMax Etagen entfernt) die Treppe
+  stairTicks: 3,    // Gehzeit je Etage auf der Treppe
   giveUpStress: 70, // Wartende in der Lobby geben ab diesem Stress auf und gehen
   badDayStress: 75, // Raum mit diesem mittleren Spitzenstress hat einen schlechten Tag
   serviceChance: 0.35, // Wahrscheinlichkeit je Tag, dass eine Kabine zur Wartung ausfällt (ab 2 Kabinen)
@@ -28,7 +31,11 @@ export const DEFAULTS = {
 };
 const minutes = m => m * TICKS_PER_MINUTE;
 // Ziele für Mittagspause und Abendausflug: Restaurants werden am liebsten besucht.
-const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1 };
+const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1, cinema: 0 };   // das Kino hat feste Vorstellungen, kein Zufallsziel
+
+// Vorstellungen (Minuten seit Mitternacht, Dauer 2 h). Gäste kommen in den 15 Minuten davor und lösen so Besucherwellen aus.
+const SHOWS = { weekday: [18 * 60 + 30, 21 * 60], weekend: [13 * 60, 16 * 60, 18 * 60 + 30, 21 * 60] };
+const CINEMA_CHANCE = { office: 0.18, flat: 0.25, hotel: 0.3 };
 
 export function elapsedTrafficTicks(elapsedMs, speed, maxTicks = Infinity) {
   return Math.min(maxTicks, Math.max(0, elapsedMs) * speed * TICKS_PER_HOUR / REAL_MS_PER_GAME_HOUR);
@@ -44,7 +51,7 @@ function random(t) {
 const between = (t, from, to) => from + Math.floor(random(t) * (to - from + 1));
 const walkTicks = (t, distance) => Math.ceil(Math.abs(distance) / t.config.cellsPerTick);
 const dayTick = t => t.tick % TICKS_PER_DAY;
-const freshDay = () => ({ boardings: 0, waitSum: 0, waitMax: 0, queueMax: 0, stressMax: 0, tried: 0, giveUps: 0, visits: {} });
+const freshDay = () => ({ boardings: 0, waitSum: 0, waitMax: 0, queueMax: 0, stressMax: 0, tried: 0, giveUps: 0, stairs: 0, visits: {} });
 
 export function createTraffic(game, options = {}) {
   const { seed = 1, minute = 0, strikes = {}, ...config } = options;
@@ -76,7 +83,8 @@ const isIntegerBetween = (value, min, max) => Number.isSafeInteger(value) && val
 const isNonnegative = value => Number.isFinite(value) && value >= 0;
 const isVisits = visits => visits === undefined ||
   (visits && typeof visits === 'object' && !Array.isArray(visits) && Object.values(visits).every(isNonnegative));
-const isDay = day => day && Object.keys(freshDay()).every(key => key === 'visits' ? isVisits(day[key]) : isNonnegative(day[key]));
+const isDay = day => day && Object.keys(freshDay()).every(key => key === 'visits' ? isVisits(day[key]) :
+    key === 'stairs' ? day[key] === undefined || isNonnegative(day[key]) : isNonnegative(day[key]));
 
 // Ältere Spielstände starten den Verkehr zur gespeicherten Spielstunde neu.
 export function restoreTraffic(game, saved) {
@@ -157,7 +165,7 @@ export function syncPopulation(t, game, place = false) {
   game.floors.forEach((floor, level) => {
     for (const room of floor) {
       rooms.set(`${level}:${room.start}`, { ...room, floor: level });
-      if (VENUE_WEIGHTS[room.type]) t.venues.push({ floor: level, x: roomCenter(room), kind: room.type });
+      if (room.type in VENUE_WEIGHTS) t.venues.push({ floor: level, x: roomCenter(room), kind: room.type });
     }
   });
   for (const key of Object.keys(t.strikes)) if (!rooms.has(key)) delete t.strikes[key];
@@ -215,18 +223,28 @@ function buildPlan(t, p) {
   const out = { floor: 0, x: ENTRANCE_X, out: true };
   const venue = () => {
     const pool = t.venues.flatMap(v => Array(VENUE_WEIGHTS[v.kind]).fill(v));
+    if (!pool.length) return null;
     const { floor, x } = pool[Math.floor(random(t) * pool.length)];
     return { floor, x };
   };
   const legs = [];
   const add = (from, to, dest) => legs.push({ at: minutes(between(t, from, to)), ...dest });
   const trip = (atFrom, atTo, durFrom, durTo) => {
-    if (!t.venues.length) return;
     const dest = venue();
+    if (!dest) return;
     const start = between(t, atFrom, atTo);
     legs.push({ at: minutes(start), ...dest }, { at: minutes(start + between(t, durFrom, durTo)), ...home });
   };
   const weekend = isWeekend(Math.floor(t.tick / TICKS_PER_DAY));
+  const cinemas = t.venues.filter(v => v.kind === 'cinema');
+  if (cinemas.length && random(t) < (CINEMA_CHANCE[p.kind] ?? 0)) {
+    const shows = weekend ? SHOWS.weekend : SHOWS.weekday;
+    // Büros gehen erst nach Feierabend (letzte Vorstellung) und danach nach Hause statt zurück ins Büro.
+    const show = p.kind === 'office' ? shows.at(-1) : shows[Math.floor(random(t) * shows.length)];
+    const { floor, x } = cinemas[Math.floor(random(t) * cinemas.length)];
+    const start = show - between(t, 0, 15);
+    legs.push({ at: minutes(start), floor, x }, { at: minutes(start + 15 + 120), ...(p.kind === 'office' ? out : home) });
+  }
   if (p.kind === 'office') {
     if (weekend) {
       if (random(t) < 0.1) {                          // gelegentlich Überstunden am Wochenende
@@ -253,6 +271,9 @@ function buildPlan(t, p) {
     add(420, 630, out);                               // Abreise 7:00–10:30
     add(840, 1080, home);                             // Anreise 14:00–18:00
     if (random(t) < 0.5) trip(1170, 1260, 45, 90);    // Abendessen
+  } else if (p.kind === 'cinema') {
+    add(660, 720, home);                              // Personal ab 11:00
+    add(1350, 1410, out);                             // nach der letzten Vorstellung
   } else if (p.kind === 'restaurant') {
     add(630, 690, home);                              // Personal ab 10:30
     add(1320, 1380, out);                             // Feierabend 22:00–23:00
@@ -339,7 +360,18 @@ function stepPerson(t, p) {
   p.stress = Math.min(100, Math.max(0, p.stress + delta));
   if (p.stress > p.peak) p.peak = p.stress;
   if (p.stress > t.day.stressMax) t.day.stressMax = p.stress;
-  if (p.state === 'waiting' && p.floor === 0 && p.stress >= t.config.giveUpStress) giveUp(t, p);
+  if (p.state === 'waiting' && !p.via && p.stress >= t.config.stairsStress &&
+      Math.abs(p.leg.floor - p.floor) <= t.config.stairsMax) takeStairs(t, p);
+  else if (p.state === 'waiting' && p.floor === 0 && p.stress >= t.config.giveUpStress) giveUp(t, p);
+}
+
+// Wer nur wenige Etagen weit will und schon genervt wartet, läuft über die Treppe (statt aufzugeben oder weiter zu warten).
+function takeStairs(t, p) {
+  removeFromTransport(t, p);
+  p.state = 'walking';
+  p.stage = 'final';
+  p.timer = Math.abs(p.leg.floor - p.floor) * t.config.stairTicks + walkTicks(t, SHAFT - p.leg.x);
+  t.day.stairs = (t.day.stairs ?? 0) + 1;
 }
 
 // Wer in der Lobby zu lange wartet, geht wieder: ein Ausfall für Miete und Zuverlässigkeit.
@@ -574,6 +606,7 @@ export function summary(t, { currentDay = false } = {}) {
     maxQueue: day.queueMax,
     peakStress: day.stressMax,
     giveUps: day.giveUps,
+    stairs: day.stairs ?? 0,
     riders: t.cars.reduce((n, car) => n + car.load.length, 0),
   };
 }
