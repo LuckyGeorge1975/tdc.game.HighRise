@@ -81,8 +81,17 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .panel h2 [data-icon]::before { width: 16px; height: 16px; }
 .construction { padding: 15px 12px; }
 .construction h2 { margin: 0 3px 14px; }
-.build-list, .build-actions { display: grid; gap: 6px; }
-.build-actions { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.build-list { display: grid; gap: 6px; }
+.tower-column { display: grid; gap: 12px; min-width: 0; }
+.tower-actions { padding: 10px 12px; }
+.tower-actions h2 { margin-bottom: 8px; }
+.build-actions {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(138px, 1fr);
+  gap: 6px; overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x proximity;
+}
+.build-actions .tool { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 3px 6px; scroll-snap-align: start; }
+.build-actions .tool-icon { grid-row: span 2; }
+.build-actions .tool b { grid-column: 2; margin-left: 0; }
 .tool {
   display: flex; align-items: center; gap: 8px; min-height: 51px; width: 100%; padding: 6px 7px;
   text-align: left; background: #202b38; border: 1px solid #2d3b4a; border-radius: 7px;
@@ -113,8 +122,6 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .room-tool:disabled .room-stats { color: var(--muted); }
 .room-forecast { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
 #room-rent-note { margin: 8px 3px 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
-.build-note { margin: 13px 3px 0; color: var(--muted); font-size: 11px; line-height: 1.65; }
-kbd { border: 1px solid #4d5b68; border-radius: 3px; padding: 0 3px; color: var(--text); }
 
 .blueprint-head, .blueprint-footer {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
@@ -244,20 +251,6 @@ kbd { border: 1px solid #4d5b68; border-radius: 3px; padding: 0 3px; color: var(
 .floor.sky .floor-number::after { content: ' ★'; color: #f0c96a; }
 .lift-car.service { opacity: .55; filter: grayscale(1); outline: 1px dashed #ffcf70; }
 .people { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
-.people i {
-  position: absolute; width: 7px; height: 16px; margin-left: -3.5px; border-radius: 4px 4px 1px 1px;
-  background: #9fb4c4; opacity: .95; box-shadow: 0 0 0 1.5px #0e192c;
-}
-.people i[hidden] { display: none; }
-.people i[data-kind="office"] { background: #6fa8ff; }
-.people i[data-kind="flat"] { background: #ff8fb0; }
-.people i[data-kind="shop"], .people i[data-kind="cafe"], .people i[data-kind="restaurant"] { background: #7be07b; }
-.people i[data-kind="hotel"] { background: #ffd54f; }
-.people i[data-state="walking"] { opacity: 1; }
-.people i[data-state="waiting"] {
-  opacity: 1; box-shadow: 0 0 0 1.5px #0e192c;
-  background: hsl(calc(120 - var(--stress, 0) * 1.2) 80% 58%);
-}
 .lobby { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: flex-end; padding: 8px 4%; position: relative; background: repeating-linear-gradient(90deg, #cbd6d276 0 1px, transparent 1px 10%), linear-gradient(#eccd9c, #9b7863 77%, #66564f 78%); }
 .lobby span { position: absolute; top: 7px; left: 9px; padding: 2px 5px; background: #2c2d35; color: #fbe0ad; font: 700 9px ui-monospace, monospace; }
 .lobby i { width: 12%; height: 15px; background: #653e35; border-top: 4px solid #debd90; }
@@ -347,9 +340,7 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
   .reward { grid-column: 2; grid-row: 1; }
   .construction { padding: 11px; }
   .construction h2 { margin-bottom: 8px; }
-  .build-list, .build-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .build-actions { margin-top: 7px; padding-top: 7px; }
-  .build-note { display: none; }
+  .build-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .build-status { display: grid; }
   #build-open { display: block; }
   #drawing-caption { display: none; }

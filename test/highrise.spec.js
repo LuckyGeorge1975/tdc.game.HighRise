@@ -2,6 +2,68 @@ import { test, expect } from '@playwright/test';
 import { ROOM_TYPES, buildRoom, newGame } from '../game/simulation.js';
 import { createTraffic, tick, TICKS_PER_HOUR, TICKS_PER_MINUTE } from '../game/traffic.js';
 
+test('Figurengalerie zeigt dreißig Profile und respektiert reduzierte Bewegung', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const atlas = page.waitForResponse(response => response.url().endsWith('/residents.png'));
+  await page.goto('./figuren.html');
+  await expect(page.getByRole('listitem')).toHaveCount(30);
+  expect((await atlas).headers()['content-type']).toBe('image/png');
+  const sprite = page.locator('.person-sprite').first();
+  await expect(sprite).toHaveCSS('animation-name', 'none');
+  await page.getByRole('button', { name: 'Animation starten' }).click();
+  await expect(sprite).toHaveCSS('animation-name', 'gallery-walk');
+  await page.getByRole('button', { name: 'Animation pausieren' }).click();
+  await expect(sprite).toHaveCSS('animation-name', 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.getByRole('button', { name: 'Animation pausieren' }).click();
+  await expect(sprite).toHaveCSS('animation-play-state', 'paused');
+});
+
+test('Sichtbare Schritte laufen weiter, wenn der simulierte Weg schon beendet ist', async ({ page }) => {
+  const game = { ...newGame(), hour: 0, speed: 0 };
+  const traffic = createTraffic(game);
+  Object.assign(traffic.persons[0], {
+    floor: 1, x: 1, state: 'walking', stage: 'final', timer: 3, leg: { at: 0, floor: 1, x: 8 },
+  });
+  await page.addInitScript(saved => {
+    if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+  }, JSON.stringify({ ...game, traffic }));
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
+  await page.goto('./');
+  const resident = page.locator('.people .person-sprite').first();
+  const left = () => resident.evaluate(element => parseFloat(element.style.left));
+  const start = await left();
+  const speed = label => page.getByRole('button', { name: label, exact: true }).evaluate(button => button.click());
+  await speed('Normales Tempo');
+  await page.clock.runFor(190);
+  await expect(resident).toHaveAttribute('data-state', 'idle');
+  const middle = await left();
+  expect(middle - start).toBeGreaterThan(8);
+  expect(middle - start).toBeLessThan(20);
+  await speed('Pause');
+  await page.clock.runFor(250);
+  expect(await left()).toBe(middle);
+  await speed('Normales Tempo');
+  await page.clock.runFor(900);
+  expect(await left() - start).toBeGreaterThan(50);
+  await expect(resident).toHaveCSS('--frame', '0');
+});
+
+test('Ein langsames Bild verschiebt offene Ticks, ohne Spielzeit zu verlieren', async ({ page }) => {
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
+  await page.goto('./');
+  const clock = page.locator('#clock');
+  await page.clock.runFor(64);
+  await page.clock.fastForward(4800);
+  await expect(clock).toHaveText('08:00');
+  await page.clock.runFor(550);
+  await expect(clock).toHaveText('09:00');
+});
+
 test('Build unter dem Pages-Pfad, Bauwerkzeuge und gespeicherter Spielstand', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -323,15 +385,20 @@ test('Der Schnellaufzug lässt sich zweimal bauen, danach ist der Schacht voll',
   await page.addInitScript(saved => localStorage.setItem('highrise.save.v1', saved), JSON.stringify(game));
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');
-  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
-  const button = page.locator('#express-build');
+  const actions = page.getByRole('region', { name: 'Turmausbau' });
+  const view = await page.getByRole('region', { name: 'Turmansicht' }).boundingBox();
+  const panel = await actions.boundingBox();
+  expect(panel.y).toBeGreaterThan(view.y + view.height);
+  const buttons = await actions.getByRole('button').all();
+  expect(buttons).toHaveLength(4);
+  const positions = await Promise.all(buttons.map(item => item.boundingBox()));
+  expect(new Set(positions.map(item => item.y)).size).toBe(1);
+  const button = actions.locator('#express-build');
   await expect(button.locator('#express-price')).toHaveText('15.000 €');
   await button.click();
-  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
   await expect(button.locator('#express-label')).toContainText('1 von 2');
   await expect(button.locator('#express-price')).toHaveText('24.000 €');
   await button.click();
-  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
   await expect(button).toBeDisabled();
   await expect(button.locator('#express-price')).toHaveText('Voll');
   await expect(page.locator('.lift-car.express')).toHaveCount(2);

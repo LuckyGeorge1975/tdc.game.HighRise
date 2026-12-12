@@ -1,4 +1,5 @@
 import { drawIcons } from './icons.js';
+import { residentProfiles } from './resident-profiles.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
@@ -37,8 +38,11 @@ const trafficFloor = byId('traffic-floor');
 const roomButtons = new Map();
 const speedButtons = document.querySelectorAll('[data-speed]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const MAX_FRAME_MS = 250;
-const CAR_MS_PER_FLOOR = 160;
+const MAX_VISUAL_FRAME_MS = 50;
+const MAX_TICKS_PER_FRAME = 24;
+const CAR_MS_PER_FLOOR = 210;
+const WALK_MS_PER_CELL = 120;
+const WALK_FRAME_MS = 140;
 let state = newGame();
 try {
   state = loadGame(localStorage.getItem(saveKey));
@@ -109,7 +113,7 @@ compactView.addEventListener('change', positionBuildMenu);
 byId('build-open').addEventListener('click', () => {
   byId('build-feedback').hidden = true;
   buildSheet.showModal();
-  (roomButtons.get(selected) ?? byId('floor-build')).focus();
+  (roomButtons.get(selected) ?? roomButtons.get('office')).focus();
 });
 
 function save() {
@@ -295,7 +299,7 @@ function drawTower() {
   markBuildStarts();
   ensureCars();
   landings = rows.toReversed().map(row => grid.clientHeight - row.offsetTop - row.clientHeight);
-  renderTraffic(carry);
+  renderTraffic(carry % 1);
   if (trafficFloor.options.length !== rows.length) {
     const previousFloor = Number(trafficFloor.value);
     trafficFloor.replaceChildren(...Array.from({ length: rows.length }, (_, floor) => new Option(floorLabel(floor), floor)));
@@ -359,7 +363,7 @@ function finishAction(result, success) {
   syncPopulation(traffic, state);
   setCars(traffic, state.lift, state.express);
   ensureCars();
-  renderTraffic(carry);
+  renderTraffic(carry % 1);
   updateTrafficInfo();
   updateTools();
   updateHud();
@@ -368,12 +372,15 @@ function finishAction(result, success) {
 }
 
 function addFloor() {
-  if (!finishAction(buildFloor(state), 'Neues Stockwerk errichtet.')) return;
-  closeBuildSheet();
+  if (!finishAction(buildFloor(state), 'Neues Stockwerk errichtet.')) {
+    byId('message').scrollIntoView({ block: 'nearest' });
+    return;
+  }
   focusCell = { floor: state.floors.length - 1, column: 0 };
   drawTower();
   getCell(focusCell.floor, 0).focus({ preventScroll: true });
   viewport.scrollTop = 0;
+  viewport.scrollIntoView({ block: 'nearest' });
 }
 
 function getCell(floor, column) {
@@ -486,15 +493,17 @@ byId('floor-build').addEventListener('click', addFloor);
 byId('express-build').addEventListener('click', () => {
   if (finishAction(upgradeExpress(state), state.express > 1 ? 'Zweite Schnellkabine gebaut.' : 'Schnellaufzug gebaut.')) {
     drawTower();
-    closeBuildSheet();
-  }
+  } else byId('message').scrollIntoView({ block: 'nearest' });
 });
 byId('lift-build').addEventListener('click', () => {
-  if (finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) closeBuildSheet();
+  if (!finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) byId('message').scrollIntoView({ block: 'nearest' });
 });
 byId('demolish').addEventListener('click', () => {
   selectTool(selected === 'demolish' ? null : 'demolish');
-  closeBuildSheet();
+  if (selected === 'demolish') {
+    viewport.scrollIntoView({ block: 'nearest' });
+    viewport.focus({ preventScroll: true });
+  }
 });
 byId('clear-tool').addEventListener('click', () => {
   viewport.focus({ preventScroll: true });
@@ -570,7 +579,40 @@ function personPosition(p, alpha, queueIndex) {
     const remaining = Math.min(Math.abs(p.x - target), Math.max(0, p.timer - alpha) * traffic.config.cellsPerTick);
     return target - Math.sign(target - p.x) * remaining;
   }
+  if (p.floor === p.roomFloor && p.x === p.homeX) {
+    const { width, people } = ROOM_TYPES[p.kind];
+    return p.roomStart - .5 + width * (p.slot + .5) / people;
+  }
   return p.x + (((p.id * 37) % 9) - 4) * 0.1;
+}
+
+function drawResident(person, view, alpha, elapsed, snap) {
+  const { element } = view;
+  const waiting = person.state === 'waiting';
+  const queueIndex = waiting ? traffic.waiting[person.floor].indexOf(person.id) : 0;
+  const target = personPosition(person, alpha, queueIndex);
+  const motion = view.motion?.floor === person.floor ? view.motion : {
+    floor: person.floor,
+    x: person.state === 'walking' ? person.x : target,
+    direction: 1,
+    gait: (person.id % 4) * WALK_FRAME_MS,
+  };
+  const delta = target - motion.x;
+  const walking = !snap && (Math.abs(delta) > .08 || person.state === 'walking');
+  if (walking) {
+    const pace = state.speed === 3 ? 1.6 : 1;
+    motion.x += Math.sign(delta) * Math.min(Math.abs(delta), elapsed * pace / WALK_MS_PER_CELL);
+    if (Math.abs(delta) > .08) motion.direction = Math.sign(delta);
+    motion.gait = (motion.gait + elapsed) % (4 * WALK_FRAME_MS);
+  } else motion.x = target;
+
+  element.style.left = `${((motion.x + .5) / COLUMNS * 100).toFixed(2)}%`;
+  element.style.bottom = `${surface(person.floor)}px`;
+  element.style.setProperty('--direction', motion.direction);
+  element.style.setProperty('--frame', walking ? 1 + Math.floor(motion.gait / WALK_FRAME_MS) : waiting ? 5 : 0);
+  element.dataset.state = person.state;
+  element.style.setProperty('--stress', Math.round(person.stress));
+  view.motion = motion;
 }
 
 function ensureCars() {
@@ -587,7 +629,7 @@ function ensureCars() {
   });
 }
 
-function renderTraffic(alpha, elapsed = 0) {
+function renderTraffic(alpha, elapsed = 0, snapResidents = false) {
   if (reducedMotion.matches) alpha = 0;
   const maxCarTravel = elapsed * state.speed / CAR_MS_PER_FLOOR;      // Etagen je Frame für normale Kabinen
   traffic.cars.forEach((car, index) => {
@@ -607,24 +649,22 @@ function renderTraffic(alpha, elapsed = 0) {
   const alive = new Set();
   for (const p of traffic.persons) {
     alive.add(p.id);
-    let dot = dots.get(p.id);
+    let view = dots.get(p.id);
     const visible = p.state !== 'away' && p.state !== 'riding';
-    if (!dot && !visible) continue;
-    if (!dot) {
-      dot = document.createElement('i');
-      dots.set(p.id, dot);
-      peopleLayer.append(dot);
+    if (!view && !visible) continue;
+    if (!view) {
+      const element = document.createElement('span');
+      element.className = 'person-sprite';
+      element.style.setProperty('--avatar', ((Math.imul(p.id, 0x9E3779B1) >>> 0) % residentProfiles.length));
+      view = { element, motion: null };
+      dots.set(p.id, view);
+      peopleLayer.append(element);
     }
-    dot.hidden = !visible;
-    if (!visible) continue;
-    const index = p.state === 'waiting' ? traffic.waiting[p.floor].indexOf(p.id) : 0;
-    dot.style.left = `${((personPosition(p, alpha, index) + 0.5) / COLUMNS * 100).toFixed(2)}%`;
-    dot.style.bottom = `${surface(p.floor)}px`;
-    dot.dataset.state = p.state;
-    dot.dataset.kind = p.kind;
-    dot.style.setProperty('--stress', Math.round(p.stress));
+    view.element.hidden = !visible;
+    if (visible) drawResident(p, view, alpha, elapsed, snapResidents || reducedMotion.matches);
+    else view.motion = null;
   }
-  for (const [id, dot] of dots) if (!alive.has(id)) { dot.remove(); dots.delete(id); }
+  for (const [id, view] of dots) if (!alive.has(id)) { view.element.remove(); dots.delete(id); }
 }
 
 let trafficInfoFrame = 0;
@@ -671,9 +711,9 @@ function updateFloorTraffic() {
 floorTraffic.addEventListener('toggle', updateFloorTraffic);
 trafficFloor.addEventListener('change', updateFloorTraffic);
 
-function advanceElapsed(elapsed, speed, maxTicks) {
+function advanceElapsed(elapsed, speed, maxTicks, budget = Infinity) {
   carry += elapsedTrafficTicks(elapsed, speed, maxTicks);
-  const ticks = Math.floor(carry);
+  const ticks = Math.min(Math.floor(carry), budget);
   carry -= ticks;
   for (let i = 0; i < ticks; i++) advanceClock();
 }
@@ -682,7 +722,7 @@ function suspendClock() {
   if (hiddenSince !== null) return;
   const now = performance.now();
   if (lastFrame !== null && state.speed) {
-    advanceElapsed(Math.min(now - lastFrame, MAX_FRAME_MS), state.speed);
+    advanceElapsed(now - lastFrame, state.speed, Infinity, MAX_TICKS_PER_FRAME);
   }
   hiddenSince = { time: Date.now(), speed: state.speed };
   lastFrame = null;
@@ -696,20 +736,22 @@ function resumeClock() {
   hiddenSince = null;
   lastFrame = now;
   if (!speed || !state.speed) return;
-  advanceElapsed(Date.now() - time, speed, MAX_CATCH_UP_TICKS);
+  advanceElapsed(Date.now() - time, speed, MAX_CATCH_UP_TICKS, MAX_CATCH_UP_TICKS);
   displayedCarFloors = [];
-  renderTraffic(carry);
+  for (const view of dots.values()) view.motion = null;
+  renderTraffic(carry % 1, 0, true);
   updateTrafficInfo();
   saveTrafficProgress();
 }
 
 function frame(now) {
   if (hiddenSince === null && !document.hidden) {
-    const elapsed = Math.min(now - (lastFrame ?? now), MAX_FRAME_MS);
+    const elapsed = now - (lastFrame ?? now);
     lastFrame = now;
     if (state.speed) {
-      advanceElapsed(elapsed, state.speed);
-      renderTraffic(carry, elapsed);
+      // Ganze Ticks bleiben nach einem langsamen Frame zur geordneten Abarbeitung liegen.
+      advanceElapsed(elapsed, state.speed, Infinity, MAX_TICKS_PER_FRAME);
+      renderTraffic(carry % 1, Math.min(elapsed, MAX_VISUAL_FRAME_MS));
       if (++trafficInfoFrame % 6 === 0) updateTrafficInfo();
     }
   }
@@ -742,7 +784,7 @@ byId('reset').addEventListener('click', () => {
   if (!window.confirm('Deinen lokalen Spielstand löschen und einen neuen Turm starten?')) return;
   state = newGame();
   startTraffic();
-  for (const dot of dots.values()) dot.remove();
+  for (const view of dots.values()) view.element.remove();
   dots.clear();
   focusCell = { floor: 2, column: 0 };
   help.close();

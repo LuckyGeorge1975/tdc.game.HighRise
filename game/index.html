@@ -7,6 +7,7 @@
   <title>HighRise – Dein Turm. Deine Stadt.</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./residents.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -46,47 +47,51 @@
         <h2 id="construction-title"><span data-icon="hammer"></span>Bauen</h2>
         <div class="build-list" id="build-list" role="group" aria-label="Räume" aria-describedby="room-rent-note"></div>
         <p id="room-rent-note">Basismiete pro Spielstunde. Die Laden- und Gastro-Prognose berücksichtigt die erwartete Kundschaft.</p>
-        <div class="build-actions">
-          <button type="button" id="floor-build" class="tool"><span class="tool-icon utility" data-icon="layers"></span><span class="tool-copy"><strong>Stockwerk</strong><small>Über dem Dach</small></span><b id="floor-price"></b></button>
-          <button type="button" id="lift-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Aufzug</strong><small id="lift-label"></small></span><b id="lift-price"></b></button>
-          <button type="button" id="express-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Schnellaufzug</strong><small id="express-label"></small></span><b id="express-price"></b></button>
-          <button type="button" id="demolish" class="tool" aria-pressed="false"><span class="tool-icon utility" data-icon="close"></span><span class="tool-copy"><strong>Abriss</strong><small>50 % Gutschrift</small></span></button>
-        </div>
-        <p class="build-note">Wähle einen Raum und klicke auf ein freies Feld. <kbd>Esc</kbd> bricht die Auswahl ab.</p>
       </aside>
 
-      <section class="blueprint panel" aria-labelledby="tower-title">
-        <header class="blueprint-head">
-          <div><span class="blueprint-title-dot"></span><h2 id="tower-title">Turmansicht</h2></div>
-          <span id="drawing-caption"></span>
-          <button type="button" id="build-open" aria-haspopup="dialog" aria-controls="build-sheet">Bauen</button>
-        </header>
-        <div class="build-status">
-          <div class="build-selection">
-            <span id="current-tool"></span>
-            <button type="button" class="build-status-button" id="clear-tool" hidden>Abwählen</button>
-            <button type="button" class="build-status-button" id="undo-demolition" hidden>Abriss rückgängig</button>
+      <div class="tower-column">
+        <section class="blueprint panel" aria-labelledby="tower-title">
+          <header class="blueprint-head">
+            <div><span class="blueprint-title-dot"></span><h2 id="tower-title">Turmansicht</h2></div>
+            <span id="drawing-caption"></span>
+            <button type="button" id="build-open" aria-haspopup="dialog" aria-controls="build-sheet">Bauen</button>
+          </header>
+          <div class="build-status">
+            <div class="build-selection">
+              <span id="current-tool"></span>
+              <button type="button" class="build-status-button" id="clear-tool" hidden>Abwählen</button>
+              <button type="button" class="build-status-button" id="undo-demolition" hidden>Abriss rückgängig</button>
+            </div>
+            <span id="message" role="status"></span>
+            <span id="lift-service" aria-live="polite" hidden></span>
           </div>
-          <span id="message" role="status"></span>
-          <span id="lift-service" aria-live="polite" hidden></span>
-        </div>
-        <div id="tower-nav" role="group" aria-label="Turm-Navigation" hidden>
-          <button type="button" class="build-status-button" id="tower-roof">Dach ↑</button>
-          <select id="tower-floor" aria-label="Etage im Turm wählen"></select>
-          <button type="button" class="build-status-button" id="tower-lobby">Erdgeschoss ↓</button>
-        </div>
-        <div id="viewport" class="viewport" role="region" aria-label="Baufläche" tabindex="0">
-          <div class="scene">
-            <div class="skyline" aria-hidden="true"></div>
-            <div class="tower">
-              <div id="rooftop" class="rooftop"></div>
-              <div id="tower-grid" class="tower-grid"></div>
-              <div class="foundation"></div>
+          <div id="tower-nav" role="group" aria-label="Turm-Navigation" hidden>
+            <button type="button" class="build-status-button" id="tower-roof">Dach ↑</button>
+            <select id="tower-floor" aria-label="Etage im Turm wählen"></select>
+            <button type="button" class="build-status-button" id="tower-lobby">Erdgeschoss ↓</button>
+          </div>
+          <div id="viewport" class="viewport" role="region" aria-label="Baufläche" tabindex="0">
+            <div class="scene">
+              <div class="skyline" aria-hidden="true"></div>
+              <div class="tower">
+                <div id="rooftop" class="rooftop"></div>
+                <div id="tower-grid" class="tower-grid"></div>
+                <div class="foundation"></div>
+              </div>
             </div>
           </div>
-        </div>
-        <footer class="blueprint-footer"><span class="save-state" id="save-state"></span></footer>
-      </section>
+          <footer class="blueprint-footer"><span class="save-state" id="save-state"></span></footer>
+        </section>
+        <section class="tower-actions panel" aria-labelledby="tower-actions-title">
+          <h2 id="tower-actions-title">Turmausbau</h2>
+          <div class="build-actions">
+            <button type="button" id="floor-build" class="tool"><span class="tool-icon utility" data-icon="layers"></span><span class="tool-copy"><strong>Stockwerk</strong><small>Über dem Dach</small></span><b id="floor-price"></b></button>
+            <button type="button" id="lift-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Aufzug</strong><small id="lift-label"></small></span><b id="lift-price"></b></button>
+            <button type="button" id="express-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Schnellaufzug</strong><small id="express-label"></small></span><b id="express-price"></b></button>
+            <button type="button" id="demolish" class="tool" aria-pressed="false"><span class="tool-icon utility" data-icon="close"></span><span class="tool-copy"><strong>Abriss</strong><small>50 % Gutschrift</small></span></button>
+          </div>
+        </section>
+      </div>
 
       <aside class="panel operations" aria-label="Turmbetrieb">
         <section class="transport">
@@ -143,6 +148,7 @@
     <p>Erfülle die Stadtziele für Bauprämien. Neue Ziele schalten Café, Restaurant und Hotel frei. Dein Spielstand wird in diesem Browser gespeichert.</p>
     <p>Beim Zurückwechseln in den Spiel-Tab holt HighRise bis zu drei Spielstunden nach. Ein pausiertes Spiel bleibt pausiert.</p>
     <p>Wähle einen gebauten Raum für seine Details. Mit den Pfeiltasten wechselst du das Feld, mit Enter baust du oder öffnest Raumdetails. Esc schließt die Details oder hebt die Raumauswahl auf.</p>
+    <p><a class="gallery-link" href="./figuren.html">Animierte Figuren ansehen</a></p>
     <button id="reset" type="button" class="reset-button">Spielstand zurücksetzen</button>
   </dialog>
 </body>
