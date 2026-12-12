@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, starRating, starBonus,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -565,4 +565,26 @@ test('Penthäuser gibt es erst in großer Höhe und sie zahlen nur bei bestem Ru
   stateEarly.milestone = 3;
   stateEarly.cash = 1e6;
   assert.match(buildRoom(stateEarly, 'penthouse', 1, 0), /Stadtziel/);
+});
+
+test('Sterne-Wertung: Schwellen, Ertragsbonus, Ereignis und Speicherstand', () => {
+  const state = newGame();
+  state.satisfaction = 80;
+  assert.equal(starRating(state), 0);
+  state.cash = 1e6;
+  while (state.floors.length < 4) buildFloor(state);
+  for (let f = 1; f < 4; f++) for (const start of [0, 2, 4, 6, 8]) if (!roomAt(state, f, start)) buildRoom(state, 'office', f, start);
+  assert.ok(population(state) >= 30 && starRating(state) >= 1);
+  state.satisfaction = 40;
+  assert.equal(starRating(state), 1);
+  assert.equal(starBonus(0), 1);
+  assert.equal(starBonus(5), 1.2);
+  const quiet = structuredClone(state);
+  quiet.stars = 0;
+  state.satisfaction = 80;
+  advanceHour(state, undefined);
+  assert.equal(state.stars, starRating(state));
+  assert.ok(state.history.some(e => e.message.includes('Stern')));
+  assert.equal(loadGame(JSON.stringify({ ...state, stars: 99 })).stars, 0);
+  assert.equal(loadGame(JSON.stringify(state)).stars, state.stars);
 });

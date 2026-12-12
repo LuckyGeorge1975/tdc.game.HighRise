@@ -11,6 +11,7 @@ import {
   unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
+  starRating, STAR_BONUS,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes,
@@ -237,6 +238,9 @@ function updateHud() {
   byId('hourly-net').classList.toggle('warning', net < 0);
   byId('population').textContent = `${numbers.format(people)} Pers.`;
   byId('satisfaction').textContent = `${state.satisfaction} %`;
+  const stars = starRating(state);
+  byId('stars').textContent = '★'.repeat(stars) + '☆'.repeat(5 - stars);
+  byId('stars').title = `${stars} von 5 Sternen: +${Math.round(STAR_BONUS * stars * 100)} % Ertrag`;
   byId('floor-count').textContent = state.floors.length;
   byId('drawing-caption').textContent = `SCHNITT A–A · ${COLUMNS} BAUFELDER`;
   for (const button of speedButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === state.speed));

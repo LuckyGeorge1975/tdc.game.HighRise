@@ -91,7 +91,7 @@ export function unlockedBy(milestone) {
 export function newGame() {
   return {
     version: 1, cash: 42000, hour: 8, satisfaction: 76, lift: 1, express: 0, queue: 0,
-    milestone: 0, speed: 1, strikes: {}, dayEvents: true, condoSales: 0,
+    milestone: 0, speed: 1, strikes: {}, dayEvents: true, condoSales: 0, stars: 0,
     floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }],
       [{ type: 'office', start: 6 }]],
     history: [{ hour: 8, message: 'Der Turm ist eröffnet.' }],
@@ -101,6 +101,22 @@ export function newGame() {
 export function population(state) {
   return state.floors.flat().reduce((total, room) => total + ROOM_TYPES[room.type].people, 0);
 }
+
+// Sterne-Wertung: Prestige des Turms. Jeder Stern bringt +4 % auf positive Stundenerträge.
+export const STAR_LEVELS = [
+  { floors: 3, population: 30, satisfaction: 0 },
+  { floors: 6, population: 90, satisfaction: 60 },
+  { floors: 9, population: 170, satisfaction: 70 },
+  { floors: 13, population: 270, satisfaction: 78 },
+  { floors: 16, population: 340, satisfaction: 85 },
+];
+export const STAR_BONUS = 0.04;
+export function starRating(state) {
+  const people = population(state);
+  return STAR_LEVELS.filter(level => state.floors.length >= level.floors && people >= level.population &&
+    state.satisfaction >= level.satisfaction).length;
+}
+export const starBonus = stars => 1 + STAR_BONUS * stars;
 
 export function appendEvent(state, message) {
   state.history.unshift({ hour: state.hour, message });
@@ -317,7 +333,10 @@ export function advanceHour(state, live, options = {}) {
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
   const net = hourlyNet(state, live?.reliability, live?.venueFill);
-  state.cash += net > 0 ? Math.round(net * multiplier) : net;
+  const stars = starRating(state);
+  state.cash += net > 0 ? Math.round(net * multiplier * starBonus(stars)) : net;
+  if (stars > (state.stars ?? 0)) appendEvent(state, `${'★'.repeat(stars)} Dein Turm hat jetzt ${stars} ${stars === 1 ? 'Stern' : 'Sterne'}: +${Math.round(STAR_BONUS * stars * 100)} % Ertrag.`);
+  state.stars = Math.max(state.stars ?? 0, stars);
   sellCondos(state, live?.reliability ?? 1, multiplier);
   if (clock === 0) {
     appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
@@ -372,6 +391,7 @@ export function loadGame(raw) {
     saved.express ??= 0;
     saved.dayEvents ??= true;
     saved.condoSales ??= 0;
+    saved.stars = Number.isInteger(saved.stars) && saved.stars >= 0 && saved.stars <= STAR_LEVELS.length ? saved.stars : 0;
     const strikes = saved.strikes;
     saved.strikes = strikes && typeof strikes === 'object' && !Array.isArray(strikes) &&
       Object.entries(strikes).every(([key, count]) => /^\d+:\d+$/.test(key) && Number.isInteger(count) && count >= 1 && count <= 9) ?
