@@ -13,6 +13,7 @@ import {
   upgradeLift, upgradeExpress, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
   unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
+  PENTHOUSE_FULL_SATISFACTION, penthouseFactor,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
 } from './simulation.js';
 import {
@@ -26,6 +27,7 @@ const numbers = new Intl.NumberFormat('de-DE');
 const minutes = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const money = amount => numbers.format(amount) + ' €';
 const rentPerHour = amount => `${money(Math.round(amount * 10) / 10)}/h`;
+const penthouseRentNote = `Volle Miete ab ${PENTHOUSE_FULL_SATISFACTION} % Zufriedenheit`;
 const hourLabel = hour => String(hour % 24).padStart(2, '0') + ':00';
 const tickTimeLabel = tick => {
   const minute = Math.floor(tick / TICKS_PER_MINUTE);
@@ -83,6 +85,7 @@ const peopleLayer = document.createElement('div');
 peopleLayer.className = 'people';
 peopleLayer.setAttribute('aria-hidden', 'true');
 const dots = new Map();
+let nextCondo = null;
 
 function startTraffic() {
   traffic = restoreTraffic(state, state.traffic) ??
@@ -107,7 +110,7 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
     <b></b>
     <span class="room-stats">${capacity} · ${type === 'condo' ? `${rentPerHour(info.soldIncome)} nach Verkauf` : hourly}</span>
     ${type === 'housekeeping' ? `<span class="room-forecast">Betreut bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels</span>` : ''}
-    ${info.visitors || type === 'condo' || type === 'security' ? '<span class="room-forecast"></span>' : ''}`;
+    ${info.visitors || type === 'condo' || type === 'security' || type === 'penthouse' ? '<span class="room-forecast"></span>' : ''}`;
   button.addEventListener('click', () => {
     selectTool(type);
     closeBuildSheet();
@@ -205,11 +208,14 @@ function updateTools() {
   for (const [type, button] of roomButtons) {
     const info = ROOM_TYPES[type];
     const locked = state.milestone + 1 < info.available;
-    button.disabled = locked;
+    const heightMissing = info.minFloor && state.floors.length <= info.minFloor;
+    const floorRequirement = info.minFloor ? ` · ab Etage ${info.minFloor}` : '';
+    button.disabled = locked || Boolean(heightMissing);
     button.setAttribute('aria-pressed', String(selected === type));
-    button.querySelector('small').textContent = locked ? `Ziel ${info.available - 1} nötig` : `${info.tag} · ${info.width} Felder`;
+    const label = locked ? `Ziel ${info.available - 1} nötig` : `${info.tag} · ${info.width} Felder`;
+    button.querySelector('small').textContent = label + floorRequirement;
     button.querySelector('b').textContent = locked ? 'Gesperrt' : money(info.cost);
-    button.classList.toggle('over-budget', !locked && state.cash < info.cost);
+    button.classList.toggle('over-budget', !locked && !heightMissing && state.cash < info.cost);
     if (info.visitors) {
       const demand = venueDemand(state, type);
       button.querySelector('.room-forecast').textContent = demand
@@ -219,6 +225,9 @@ function updateTools() {
       button.querySelector('.room-forecast').textContent = `Aktueller Verkaufspreis ${money(condoPrice(state, incomeMultiplier(settings)))} · ab ${CONDO_SALE_HOURS} Spielstunden`;
     } else if (type === 'security') {
       button.querySelector('.room-forecast').textContent = `Schützt bis zu ${SECURITY_FLOORS} Etagen · aktuell ${Math.round(securityCoverage(state) * 100)} % abgedeckt`;
+    } else if (type === 'penthouse') {
+      button.querySelector('.room-forecast').textContent =
+        `${penthouseRentNote} · derzeit ${rentPerHour(info.income * penthouseFactor(state.satisfaction))}`;
     }
   }
   for (const [id, cost, full] of [
@@ -267,9 +276,11 @@ function updateHud() {
   const multiplier = incomeMultiplier(settings);
   const rawNet = hourlyNet(state, live.reliability, live.venueFill);
   const net = rawNet > 0 ? Math.round(rawNet * multiplier) : rawNet;
-  const debugNote = multiplier === 1 ? '' : ` · Debug ×${String(multiplier).replace('.', ',')}`;
-  byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto${debugNote}`;
+  byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto`;
   byId('hourly-net').classList.toggle('warning', net < 0);
+  const debug = byId('debug-indicator');
+  debug.hidden = multiplier === 1;
+  debug.textContent = multiplier === 1 ? '' : `Debug ×${numbers.format(multiplier)}`;
   byId('population').textContent = `${numbers.format(people)} Pers.`;
   byId('satisfaction').textContent = `${state.satisfaction} %`;
   byId('floor-count').textContent = state.floors.length;
@@ -285,7 +296,7 @@ function updateHud() {
   ].map(([label, current, target, suffix]) =>
     `<div class="goal-step"><div><span>${label}</span><b>${current}${suffix} / ${target}${suffix}</b></div><progress aria-label="${label}" max="${target}" value="${Math.min(current, target)}"></progress></div>`).join('') :
     '<p>Alle Stadtziele erfüllt. Du kannst deinen Turm weiter ausbauen.</p>';
-  byId('goal-reward').textContent = goal ? `+ ${money(goal.reward)} Bauprämie` : '';
+  byId('goal-reward').textContent = goal ? `+ ${money(Math.round(goal.reward * multiplier))} Bauprämie` : '';
   byId('goal-reward').hidden = !goal;
   const missingFloors = goal ? Math.max(0, goal.floors - state.floors.length) : 0;
   const missingPeople = goal ? Math.max(0, goal.population - people) : 0;
@@ -312,7 +323,62 @@ function updateHud() {
     entry.append(time, document.createTextNode(event.message));
     return entry;
   }));
+  updateBuildingServices();
 }
+
+function updateBuildingServices() {
+  const condoUnlocked = state.milestone + 1 >= ROOM_TYPES.condo.available;
+  const securityUnlocked = state.milestone + 1 >= ROOM_TYPES.security.available;
+  byId('building-services').hidden = !condoUnlocked && !securityUnlocked;
+  byId('condo-summary').hidden = !condoUnlocked;
+  byId('security-summary').hidden = !securityUnlocked;
+
+  nextCondo = null;
+  if (condoUnlocked) {
+    let open = 0;
+    let sold = 0;
+    state.floors.forEach((rooms, floor) => {
+      for (const room of rooms) {
+        if (room.type !== 'condo') continue;
+        if (room.soldAt !== undefined) sold++;
+        else {
+          open++;
+          const since = room.since ?? state.hour;
+          if (!nextCondo || since < nextCondo.since) nextCondo = { floor, column: room.start, since };
+        }
+      }
+    });
+    byId('condo-count').textContent = `${open} offen · ${sold} verkauft`;
+    byId('condo-inspect').hidden = !nextCondo;
+  }
+
+  if (securityUnlocked) {
+    const coverage = securityCoverage(state);
+    const active = state.dayEvents !== false;
+    const servicedFloors = state.floors.length - 1 - bottomFloor(state);
+    const missing = Math.round(servicedFloors * (1 - coverage));
+    const stations = Math.ceil(missing / SECURITY_FLOORS);
+    byId('security-coverage').textContent = active ? `${Math.round(coverage * 100)} %` : 'Aus';
+    byId('security-note').textContent = !active ? 'Einbruchsereignisse sind deaktiviert.' :
+      stations === 0 ? 'Der Turm ist vollständig geschützt.' :
+      stations === 1 ? 'Für vollen Schutz fehlt eine Sicherheitszentrale.' :
+      `Für vollen Schutz fehlen ${stations} Sicherheitszentralen.`;
+    byId('security-plan').hidden = !active || stations === 0;
+  }
+}
+
+byId('security-plan').addEventListener('click', () => {
+  selectTool('security');
+  viewport.scrollIntoView({ block: 'nearest' });
+  viewport.focus({ preventScroll: true });
+});
+byId('condo-inspect').addEventListener('click', () => {
+  if (!nextCondo) return;
+  jumpToFloor(nextCondo.floor);
+  setFocus(nextCondo.floor, nextCondo.column);
+  updateRoomDetails();
+  roomSheet.showModal();
+});
 
 function drawTower() {
   roomVisuals = new Map();
@@ -602,16 +668,19 @@ function updateRoomDetails() {
   }
   const factor = dayEvent(state)?.factor[room.type] ?? 1;
   const hotel = room.type === 'hotel';
+  const penthouse = room.type === 'penthouse';
+  const luxuryFactor = penthouse ? penthouseFactor(state.satisfaction) : 1;
   const coverage = hotel ? serviceCoverage(state) : 1;
   const hotelFactor = hotelServiceFactor(coverage);
-  byId('room-forecast-row').hidden = !info.visitors && factor === 1 && hotelFactor === 1;
+  byId('room-forecast-row').hidden = !penthouse && !info.visitors && factor === 1 && hotelFactor === 1;
   const measured = info.visitors ? liveStats(traffic).venueFill[venueKey(floor, room)] : undefined;
   const fill = info.visitors ? measured ?? venueDemand(state) : 1;
-  byId('room-forecast').textContent = rentPerHour(rent * factor * fill * hotelFactor);
+  byId('room-forecast').textContent = rentPerHour(rent * factor * fill * hotelFactor * luxuryFactor);
   const sources = [];
   if (info.visitors) sources.push(measured === undefined ? 'Nachfrageprognose' : 'Gemessene Besuche');
   if (factor !== 1) sources.push('Tagesereignis');
   if (hotelFactor !== 1) sources.push('Hotelbetreuung');
+  if (penthouse) sources.push(penthouseRentNote);
   byId('room-rent-source').textContent = sources.join(' · ');
   const security = room.type === 'security';
   byId('room-service-row').hidden = !hotel && !security && room.type !== 'housekeeping';
@@ -992,7 +1061,7 @@ const help = byId('help');
 const settingsDialog = byId('settings');
 initSettingsUI({
   dialog: settingsDialog,
-  openButtons: [byId('settings-open'), byId('settings-open-help')],
+  openButtons: [byId('settings-open'), byId('settings-open-mobile'), byId('settings-open-help'), byId('debug-indicator')],
   settings,
   onChange: () => {
     saveSettings(settings);

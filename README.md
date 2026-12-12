@@ -12,7 +12,7 @@ Mit Node.js ab Version 22 im Projektordner `npm start` ausführen und [http://lo
 
 Unter **Turmausbau → Grundriss erweitern** kann der Turm nach links und rechts wachsen. Bis zu drei Untergeschosse bieten Platz für Handel, Gastronomie, Kino und Service. Standardkabinen fahren ins Untergeschoss. Zum Versetzen des gemeinsamen Aufzugsschachts muss die Zielspalte durchgehend frei sein.
 
-In der Turmansicht wechselt das Menü **Ansicht** zwischen Normal, Ertrag, Besuchen und Anwesenheit. Die Ertragsansicht zeigt den laufenden Beitrag je Raum nach direktem Unterhalt. Besuche zeigt Ankünfte ohne eigenes Personal für heute oder gestern. Anwesenheit zeigt Personen vor Ort in Büros, Wohnungen und Hotels. Raumdetails erklären die Zahlen und kennzeichnen fehlende Messdaten. Zum Bauen und Abreißen geht es zurück zur Normalansicht.
+In der Turmansicht wechselt das Menü **Ansicht** zwischen Normal, Ertrag, Besuchen und Anwesenheit. Die Ertragsansicht zeigt den laufenden Beitrag je Raum nach direktem Unterhalt. Besuche zeigt Ankünfte ohne eigenes Personal für heute oder gestern. Anwesenheit zeigt Personen vor Ort in Büros, Wohnungen, Hotels und Penthäusern. Raumdetails erklären die Zahlen und kennzeichnen fehlende Messdaten. Zum Bauen und Abreißen geht es zurück zur Normalansicht.
 
 ## Grafiksets
 

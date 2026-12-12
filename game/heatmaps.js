@@ -25,7 +25,7 @@ export const HEATMAP_NOTES = {
 
 const missing = detail => ({ level: 'missing', value: '–', detail });
 const intensity = (value, threshold) => !value ? 'zero' : value >= threshold ? 'high' : value >= threshold / 2 ? 'mid' : 'low';
-const presenceTypes = new Set(['flat', 'condo', 'office', 'hotel']);
+const presenceTypes = new Set(['flat', 'condo', 'office', 'hotel', 'penthouse']);
 const coordinates = (floor, x) => `${floor}:${x}`;
 
 export function heatmapValues(mode, period, state, traffic) {
