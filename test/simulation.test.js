@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -700,4 +700,24 @@ test('Das neue Spiel beginnt nur mit Erdgeschoss und Lobby', () => {
   assert.equal(buildRoom(state, 'office', 1, 0).length > 0, true);    // Etage 1 existiert noch nicht
   assert.equal(buildFloor(state), '');
   assert.equal(buildRoom(state, 'office', 1, 0), '');
+});
+
+test('Dispo: Zinsen nur bei negativer Kasse, einmal täglich um Mitternacht', () => {
+  assert.equal(overdraftInterest(0), 0);
+  assert.equal(overdraftInterest(5000), 0);
+  assert.equal(overdraftInterest(-1000), Math.round(1000 * OVERDRAFT_DAILY_RATE));
+  assert.equal(overdraftInterest(-1), 1);
+  const state = emptyGame();
+  state.dayEvents = false;
+  state.cash = -10000;
+  state.hour = 22;
+  advanceHour(state);          // 23 Uhr: noch keine Zinsen
+  const before = state.cash;
+  advanceHour(state);          // 0 Uhr
+  assert.ok(state.history.some(event => event.message.startsWith('Dispo-Zinsen')));
+  assert.ok(state.cash < before);
+  const rich = emptyGame();
+  rich.hour = 23;
+  advanceHour(rich);
+  assert.ok(!rich.history.some(event => event.message.startsWith('Dispo-Zinsen')));
 });

@@ -102,3 +102,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Tagesereignisse (7)
 
 - Zusätzlich zu Messe/Straßenfest/Flaute/Wohnungsmangel: Regentag (Kino/Cafés/Restaurants hoch, Läden −15 %), Start-up-Boom (Büros +30 %), Hochzeitssaison (Hotel/Restaurant/Penthouse +30 %). Reine Daten in `DAY_EVENTS`, UI zeigt sie generisch.
+
+## Dispo
+
+- Negative Kasse kostet täglich um Mitternacht 3 % Zinsen auf die Schulden (`overdraftInterest`), Meldung im Verlauf. Gegenmaßnahme für den Spieler: Einnahmen steigern bzw. Räume abreißen.

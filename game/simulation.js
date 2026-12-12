@@ -330,6 +330,10 @@ export function fire(state, day = Math.floor(state.hour / 24)) {
   return { damage, loss: Math.round(damage * (1 - coverage)), prevented: coverage >= 1 };
 }
 
+// Dispo: Rutscht die Kasse ins Minus (z. B. durch Unterhalt), berechnet die Bank täglich Zinsen auf die Schulden.
+export const OVERDRAFT_DAILY_RATE = 0.03;
+export const overdraftInterest = cash => cash < 0 ? Math.max(1, Math.round(-cash * OVERDRAFT_DAILY_RATE)) : 0;
+
 // VIP-Besuch: An etwa jedem zwölften Tag (ab Tag 5) kündigt sich ein Prominenter an, sobald der Turm mindestens 2 Sterne hat und
 // ein Hotel oder Penthouse besitzt. Bei Zufriedenheit >= VIP_MIN_SATISFACTION zahlt er (und sein Gefolge) einen Bonus je
 // Luxuszimmer, sonst gibt es schlechte Presse (Zufriedenheit -3).
@@ -445,6 +449,11 @@ export function advanceHour(state, live, options = {}) {
     appendEvent(state, `Tag ${day + 1} beginnt.`);
     const event = dayEvent(state);
     if (event) appendEvent(state, `${event.title}: ${event.text}`);
+    const interest = overdraftInterest(state.cash);
+    if (interest) {
+      state.cash -= interest;
+      appendEvent(state, `Dispo-Zinsen: −${interest.toLocaleString('de-DE')} €. Die Kasse ist im Minus, die Bank berechnet ${OVERDRAFT_DAILY_RATE * 100} % pro Tag.`);
+    }
     const vip = vipVisit(state);
     if (vip?.success) {
       const bonus = Math.round(vip.bonus * multiplier);
