@@ -21,6 +21,7 @@ const paths = {
   cinema: 'M3 5h18v14H3zM3 9h18M3 15h18M7 5v4m5-4v4m5-4v4M7 15v4m5-4v4m5-4v4',
   condo: 'M3 19V9l9-6 9 6v10zm6 0v-7h6v7M12 6v.01',
   settings: 'M4 6h10m4 0h2M4 12h4m4 0h8M4 18h12m3 0h1M16 4v4M10 10v4M18 16v4',
+  penthouse: 'M3 20h18M5 20V9l4 4 3-7 3 7 4-4v11M9 20v-4m6 4v-4',
   security: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zm-3 9 2 2 4-4',
   housekeeping: 'M12 3v9m-3 0h6l3 9H6zM9 16h6',
   close: 'm6 6 12 12M18 6 6 18',
