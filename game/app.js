@@ -1,6 +1,8 @@
 import { drawIcons } from './icons.js';
 import { activateGraphics } from './graphics.js';
 import { SimulationClock } from './simulation-clock.js';
+import { SETTINGS_KEY, loadSettings, incomeMultiplier } from './settings.js';
+import { initSettingsUI, saveSettings } from './settings-ui.js';
 import { TrafficPresentation } from './traffic-presentation.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
@@ -51,6 +53,12 @@ try {
   state = loadGame(localStorage.getItem(saveKey));
 } catch {
   // The game can run with storage disabled.
+}
+let settings = loadSettings(null);
+try {
+  settings = loadSettings(localStorage.getItem(SETTINGS_KEY));
+} catch {
+  // Ohne Speicher gelten die Standardwerte.
 }
 let selected = 'office';
 let focusCell = { floor: 2, column: 0 };
@@ -187,7 +195,7 @@ function updateTools() {
         ? `Prognose ${rentPerHour(info.income * demand)}`
         : 'Ohne Kundschaft · 0 €/h';
     } else if (type === 'condo') {
-      button.querySelector('.room-forecast').textContent = `Aktueller Verkaufspreis ${money(condoPrice(state))} · ab ${CONDO_SALE_HOURS} Spielstunden`;
+      button.querySelector('.room-forecast').textContent = `Aktueller Verkaufspreis ${money(condoPrice(state, incomeMultiplier(settings)))} · ab ${CONDO_SALE_HOURS} Spielstunden`;
     } else if (type === 'security') {
       button.querySelector('.room-forecast').textContent = `Schützt bis zu ${SECURITY_FLOORS} Etagen · aktuell ${Math.round(securityCoverage(state) * 100)} % abgedeckt`;
     }
@@ -221,8 +229,11 @@ function updateHud() {
   byId('clock').textContent = hourLabel(state.hour);
   byId('cash').textContent = money(state.cash);
   const live = liveStats(traffic);
-  const net = hourlyNet(state, live.reliability, live.venueFill);
-  byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto`;
+  const multiplier = incomeMultiplier(settings);
+  const rawNet = hourlyNet(state, live.reliability, live.venueFill);
+  const net = rawNet > 0 ? Math.round(rawNet * multiplier) : rawNet;
+  const debugNote = multiplier === 1 ? '' : ` · Debug ×${String(multiplier).replace('.', ',')}`;
+  byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto${debugNote}`;
   byId('hourly-net').classList.toggle('warning', net < 0);
   byId('population').textContent = `${numbers.format(people)} Pers.`;
   byId('satisfaction').textContent = `${state.satisfaction} %`;
@@ -478,7 +489,7 @@ function updateRoomDetails() {
     if (remaining) requirements.push(`noch ${remaining} h bis zum frühesten Verkauf`);
     if (state.satisfaction < CONDO_MIN_SATISFACTION) requirements.push(`mind. ${CONDO_MIN_SATISFACTION} % Zufriedenheit`);
     if (reliability < CONDO_MIN_RELIABILITY) requirements.push(`mind. ${CONDO_MIN_RELIABILITY * 100} % zuverlässige Fahrten`);
-    byId('room-sale').textContent = sold ? 'Verkauft' : money(condoPrice(state));
+    byId('room-sale').textContent = sold ? 'Verkauft' : money(condoPrice(state, incomeMultiplier(settings)));
     byId('room-sale-hint').textContent = sold ? 'Keine Gutschrift beim Abriss.' :
       requirements.length ? requirements.join(' · ') : 'Verkaufsbereit. Abrechnung zur nächsten Spielstunde.';
   }
@@ -627,7 +638,7 @@ function advanceClock() {
   handleTrafficEvents();
   if (traffic.tick % TICKS_PER_HOUR !== 0) return;
   const previousGoal = state.milestone;
-  advanceHour(state, liveStats(traffic));
+  advanceHour(state, liveStats(traffic), { incomeMultiplier: incomeMultiplier(settings) });
   if (state.milestone !== previousGoal) {
     const unlocked = unlockedBy(state.milestone);
     announce(`Stadtziel erreicht · ${GOALS[previousGoal].title}${unlocked.length ? ` · ${unlocked.join(', ')} freigeschaltet` : ''}`);
@@ -830,9 +841,20 @@ for (const button of speedButtons) {
 }
 
 const help = byId('help');
+const settingsDialog = byId('settings');
+initSettingsUI({
+  dialog: settingsDialog,
+  openButtons: [byId('settings-open'), byId('settings-open-help')],
+  settings,
+  onChange: () => {
+    saveSettings(settings);
+    updateHud();
+    updateTools();
+  },
+});
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || help.open || buildSheet.open || roomSheet.open || !selected) return;
+  if (event.key !== 'Escape' || help.open || settingsDialog.open || buildSheet.open || roomSheet.open || !selected) return;
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
 });

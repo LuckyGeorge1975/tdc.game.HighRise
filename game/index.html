@@ -20,6 +20,7 @@
         <button type="button" data-speed="1" aria-label="Normales Tempo" title="Normales Tempo" data-icon="play"></button>
         <button type="button" data-speed="3" aria-label="Dreifaches Tempo" title="Dreifaches Tempo" data-icon="fast"></button>
       </div>
+      <button id="settings-open" class="icon-button" aria-label="Einstellungen" title="Einstellungen" aria-haspopup="dialog" aria-controls="settings" data-icon="settings"></button>
       <button id="help-open" class="icon-button" aria-label="Spielhilfe" title="Spielhilfe" data-icon="help"></button>
     </div>
   </header>
@@ -147,6 +148,13 @@
     <p id="room-warning" hidden></p>
   </dialog>
 
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog"><button class="icon-button dialog-close" aria-label="Einstellungen schließen" data-icon="close"></button></form>
+    <h2 id="settings-title">Einstellungen</h2>
+    <nav class="settings-nav" aria-label="Einstellungsbereiche"></nav>
+    <div class="settings-body"></div>
+  </dialog>
+
   <dialog id="help">
     <form method="dialog"><button class="icon-button dialog-close" aria-label="Spielhilfe schließen" data-icon="close"></button></form>
     <h2>Dein Turm. Deine Stadt.</h2>
@@ -158,6 +166,7 @@
     <p>Beim Zurückwechseln in den Spiel-Tab holt HighRise bis zu drei Spielstunden nach. Ein pausiertes Spiel bleibt pausiert.</p>
     <p>Wähle einen gebauten Raum für seine Details. Mit den Pfeiltasten wechselst du das Feld, mit Enter baust du oder öffnest Raumdetails. Esc schließt die Details oder hebt die Raumauswahl auf.</p>
     <p><a class="gallery-link" href="./figuren.html" data-graphics-link>Animierte Figuren ansehen</a></p>
+    <button id="settings-open-help" type="button" class="setting-reset" aria-haspopup="dialog" aria-controls="settings">Einstellungen</button>
     <button id="reset" type="button" class="reset-button">Spielstand zurücksetzen</button>
   </dialog>
 </body>

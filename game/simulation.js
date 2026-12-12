@@ -31,7 +31,8 @@ export const CONDO_MIN_SATISFACTION = 72;
 export const CONDO_MIN_RELIABILITY = 0.9;
 export const CONDO_PRICE_DROP = 1500;
 export const CONDO_MIN_PRICE = 4000;
-export const condoPrice = state => Math.max(CONDO_MIN_PRICE, ROOM_TYPES.condo.sale - CONDO_PRICE_DROP * state.condoSales);
+export const condoPrice = (state, multiplier = 1) =>
+  Math.round(Math.max(CONDO_MIN_PRICE, ROOM_TYPES.condo.sale - CONDO_PRICE_DROP * state.condoSales) * multiplier);
 
 // Läden, Cafés und Restaurants leben von Kundschaft aus dem Haus: Ihre Miete wird mit dem Anteil
 // ihrer Besucherplätze gewichtet, den die übrigen Räume tatsächlich füllen können (0 bis 1).
@@ -275,12 +276,12 @@ export function hourlyNet(state, reliability = 1, venueFill) {
 }
 
 // Verkauft Eigentumswohnungen, die lange genug fertig sind, solange der Turm einen guten Ruf hat.
-function sellCondos(state, reliability) {
+function sellCondos(state, reliability, multiplier = 1) {
   if (state.satisfaction < CONDO_MIN_SATISFACTION || reliability < CONDO_MIN_RELIABILITY) return;
   state.floors.forEach((floor, level) => {
     for (const room of floor) {
       if (room.type !== 'condo' || room.soldAt !== undefined || state.hour - (room.since ?? state.hour) < CONDO_SALE_HOURS) continue;
-      const price = condoPrice(state);
+      const price = condoPrice(state, multiplier);
       room.soldAt = state.hour;
       state.condoSales++;
       state.cash += price;
@@ -291,7 +292,9 @@ function sellCondos(state, reliability) {
 
 // live (optional): { waiting, meanPeak, reliability } aus der Verkehrssimulation (traffic.js).
 // Ohne live gilt das alte Stundenmodell mit abstrakter Aufzugskapazität.
-export function advanceHour(state, live) {
+// options.incomeMultiplier (Debug-Einstellung, Standard 1): vervielfacht Einnahmen, Prämien und Verkäufe, nicht die Ausgaben.
+export function advanceHour(state, live, options = {}) {
+  const multiplier = options.incomeMultiplier ?? 1;
   state.hour++;
   const clock = state.hour % 24;
   const people = population(state);
@@ -307,8 +310,9 @@ export function advanceHour(state, live) {
   }
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
-  state.cash += hourlyNet(state, live?.reliability, live?.venueFill);
-  sellCondos(state, live?.reliability ?? 1);
+  const net = hourlyNet(state, live?.reliability, live?.venueFill);
+  state.cash += net > 0 ? Math.round(net * multiplier) : net;
+  sellCondos(state, live?.reliability ?? 1, multiplier);
   if (clock === 0) {
     appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
     const event = dayEvent(state);
@@ -323,7 +327,7 @@ export function advanceHour(state, live) {
 
   const goal = GOALS[state.milestone];
   if (goal && state.floors.length >= goal.floors && people >= goal.population && state.satisfaction >= goal.satisfaction) {
-    state.cash += goal.reward;
+    state.cash += Math.round(goal.reward * multiplier);
     state.milestone++;
     const unlocked = unlockedBy(state.milestone);
     appendEvent(state, `Stadtziel erreicht · ${goal.title}${unlocked.length ? ` · ${unlocked.join(', ')} freigeschaltet` : ''}`);
