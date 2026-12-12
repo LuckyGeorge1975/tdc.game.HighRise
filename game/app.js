@@ -26,6 +26,8 @@ const floorLabel = floor => floor === 0 ? 'Erdgeschoss' : `Etage ${floor}`;
 const saveKey = 'highrise.save.v1';
 const grid = byId('tower-grid');
 const viewport = byId('viewport');
+const towerNav = byId('tower-nav');
+const towerFloor = byId('tower-floor');
 const buildSheet = byId('build-sheet');
 const roomSheet = byId('room-sheet');
 const construction = byId('construction');
@@ -244,6 +246,7 @@ function drawTower() {
   for (let floor = state.floors.length - 1; floor >= 0; floor--) {
     const row = document.createElement('div');
     row.className = floor > 0 && state.express && isExpressStop(floor) ? 'floor sky' : 'floor';
+    row.id = `tower-level-${floor}`;
     const number = document.createElement('span');
     number.className = 'floor-number';
     number.textContent = floor === 0 ? 'EG' : String(floor).padStart(2, '0');
@@ -306,7 +309,47 @@ function drawTower() {
     roof.addEventListener('click', addFloor);
     byId('rooftop').append(roof);
   }
+  const previous = towerFloor.value;
+  const options = [new Option('Etage wählen', '')];
+  for (let floor = 1; floor < state.floors.length; floor++) {
+    const label = state.express && isExpressStop(floor) ? `${floorLabel(floor)} · Sky-Lobby` : floorLabel(floor);
+    options.push(new Option(label, floor));
+  }
+  towerFloor.replaceChildren(...options);
+  towerFloor.value = Number(previous) < state.floors.length ? previous : '';
+  updateTowerNav();
 }
+
+function updateTowerNav() {
+  // Kleine Überstände im Startturm brauchen noch keine eigene Navigation.
+  const rowHeight = byId('tower-level-1').offsetHeight;
+  const hide = viewport.scrollHeight - viewport.clientHeight < rowHeight;
+  if (hide && towerNav.contains(document.activeElement)) viewport.focus({ preventScroll: true });
+  towerNav.hidden = hide;
+}
+
+function jumpToFloor(floor) {
+  if (floor === 0) viewport.scrollTop = viewport.scrollHeight;
+  else {
+    const row = byId(`tower-level-${floor}`).getBoundingClientRect();
+    const view = viewport.getBoundingClientRect();
+    viewport.scrollTop += row.top - view.top + (row.height - view.height) / 2;
+  }
+  setFocus(Math.max(1, floor), 0, { focus: false });
+}
+
+function jumpToRoof() {
+  viewport.scrollTop = 0;
+  setFocus(state.floors.length - 1, 0, { focus: false });
+}
+
+byId('tower-roof').addEventListener('click', jumpToRoof);
+byId('tower-lobby').addEventListener('click', () => jumpToFloor(0));
+towerFloor.addEventListener('change', () => {
+  if (towerFloor.value) jumpToFloor(Number(towerFloor.value));
+});
+towerFloor.addEventListener('blur', () => { towerFloor.value = ''; });
+new ResizeObserver(updateTowerNav).observe(viewport);
 
 function finishAction(result, success) {
   announce(result || success, Boolean(result));
@@ -335,14 +378,14 @@ function getCell(floor, column) {
   return grid.querySelector(`[data-floor="${floor}"][data-column="${column}"]`);
 }
 
-function setFocus(floor, column) {
+function setFocus(floor, column, { focus = true } = {}) {
   const cell = getCell(floor, column);
   if (!cell) return;
   const previous = getCell(focusCell.floor, focusCell.column);
   if (previous) previous.tabIndex = -1;
   focusCell = { floor, column };
   cell.tabIndex = 0;
-  cell.focus();
+  if (focus) cell.focus();
 }
 
 function clearPreview() {

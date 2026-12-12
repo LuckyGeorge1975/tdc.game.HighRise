@@ -55,6 +55,7 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     expect(await page.locator('.operations').evaluate(panel => panel.scrollWidth)).toBeLessThanOrEqual(296);
     await expect(page.locator('.cell.build-start').first()).toBeInViewport({ ratio: 0.5 });
     await expect(page.locator('#goal-title')).toBeInViewport();
+    await expect(page.getByRole('group', { name: 'Turm-Navigation' })).toBeHidden();
     await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
     const sheet = page.getByRole('dialog', { name: 'Bauen' });
     await expect(sheet).toBeVisible();
@@ -84,6 +85,39 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     await expect(page.locator('#population')).toHaveText('29 Pers.');
     await page.getByRole('button', { name: 'Abwählen', exact: true }).tap();
     await expect(page.locator('#current-tool')).toHaveText('Kein Bauwerkzeug');
+  });
+
+  test('Dach, Erdgeschoss und Sky-Lobby sind im hohen Turm ohne Scrollsuche erreichbar', async ({ page }) => {
+    const game = { ...newGame(), speed: 0, express: 1 };
+    while (game.floors.length < 14) game.floors.push([]);
+    await page.addInitScript(saved => {
+      localStorage.setItem('highrise.save.v1', saved);
+    }, JSON.stringify(game));
+    await page.goto('./');
+    const navigation = page.getByRole('group', { name: 'Turm-Navigation' });
+    const viewport = page.getByRole('region', { name: 'Baufläche' });
+    const scrollTop = () => viewport.evaluate(el => el.scrollTop);
+    await navigation.scrollIntoViewIfNeeded();
+    const start = await scrollTop();
+    expect(start).toBeGreaterThan(500);
+
+    await navigation.getByRole('button', { name: /Dach/ }).tap();
+    expect(await scrollTop()).toBe(0);
+    const roof = page.getByRole('button', { name: '+ Stockwerk · 6.000 €', exact: true });
+    await expect(roof).toBeInViewport();
+
+    const floor = navigation.getByRole('combobox', { name: 'Etage im Turm wählen' });
+    await floor.selectOption({ label: 'Etage 8 · Sky-Lobby' });
+    const target = page.locator('#tower-level-8');
+    const view = await viewport.boundingBox();
+    const row = await target.boundingBox();
+    expect(Math.abs(row.y + row.height / 2 - view.y - view.height / 2)).toBeLessThan(1);
+    await expect(target.locator('.cell[tabindex="0"]')).toHaveAttribute('aria-label', /Etage 8/);
+
+    await navigation.getByRole('button', { name: /Erdgeschoss/ }).tap();
+    expect(await scrollTop()).toBe(start);
+    await expect(page.locator('#current-tool')).toContainText('Büro');
+    await expect(page.locator('#floor-count')).toHaveText('14');
   });
 });
 
