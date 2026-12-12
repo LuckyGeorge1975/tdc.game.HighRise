@@ -53,6 +53,7 @@ export const GOALS = [
   { title: 'Ein neues Stadtviertel', floors: 9, population: 85, satisfaction: 72, reward: 16000 },
   { title: 'Über den Dächern', floors: 14, population: 145, satisfaction: 78, reward: 30000 },
   { title: 'Wahrzeichen der Stadt', floors: 16, population: 260, satisfaction: 80, reward: 60000 },
+  { title: 'Der Gipfel', floors: 16, population: 340, satisfaction: 88, reward: 100000 },
 ];
 
 // Räume, die mit dem Abschluss des angegebenen Ziels (Anzahl erreichter Ziele) frei werden.
@@ -226,6 +227,7 @@ export function advanceHour(state, live) {
     state.milestone++;
     const unlocked = unlockedBy(state.milestone);
     appendEvent(state, `Stadtziel erreicht · ${goal.title}${unlocked.length ? ` · ${unlocked.join(', ')} freigeschaltet` : ''}`);
+    if (state.milestone === GOALS.length) appendEvent(state, 'Alle Stadtziele erreicht: Dein Turm überragt die Stadt.');
   }
 }
 
