@@ -502,3 +502,31 @@ test('Besuchszähler überstehen Speichern, Spielstände ohne Zähler laden weit
   saved.day.visits = { '1:2': -1 };
   assert.equal(restoreTraffic(game, saved), null);
 });
+
+test('Auslastung der Lokale wächst mit den Besuchen und fehlt vor dem ersten Tag', () => {
+  const game = mixedTower();
+  const traffic = createTraffic(game, { seed: 4, cars: 2 });
+  assert.deepEqual(liveStats(traffic).venueFill, {});
+  run(traffic, TICKS_PER_DAY * 3, true);
+  const fill = liveStats(traffic).venueFill;
+  assert.deepEqual(Object.keys(fill).sort(), ['1:1', '6:0.5']);
+  assert.ok(Object.values(fill).every(value => value >= 0 && value <= 1));
+  assert.ok(fill['1:1'] > 0);
+  demolishRoom(game, 6, 0);
+  syncPopulation(traffic, game);
+  assert.deepEqual(Object.keys(traffic.visitAvg), ['1:1']);
+});
+
+test('Gemittelte Besuche überstehen das Speichern, alte Stände ohne Mittelwerte laden weiter', () => {
+  const game = mixedTower();
+  game.lift = 2;
+  const traffic = createTraffic(game, { seed: 4, cars: 2 });
+  run(traffic, TICKS_PER_DAY * 2 + at(14), true);
+  game.hour = Math.floor(traffic.tick / TICKS_PER_HOUR);
+  const saved = JSON.parse(JSON.stringify(traffic));
+  assert.deepEqual(restoreTraffic(game, saved).visitAvg, traffic.visitAvg);
+  delete saved.visitAvg;
+  assert.ok(restoreTraffic(game, saved));
+  saved.visitAvg = { '1:1': -2 };
+  assert.equal(restoreTraffic(game, saved), null);
+});

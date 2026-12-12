@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, venueKey, roomCenter,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -281,4 +281,23 @@ test('Spielstände ohne Schnellaufzug-Feld bleiben ladbar, ungültige Werte nich
   assert.equal(loadGame(JSON.stringify(old)).express, 0);
   old.express = 2;
   assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
+});
+
+test('Gemessene Auslastung ersetzt die Erwartung nur für das jeweilige Lokal', () => {
+  const game = newGame();
+  game.cash = 1e9;
+  game.milestone = 4;
+  game.floors = [[], [], []];
+  buildRoom(game, 'office', 1, 0);
+  buildRoom(game, 'cafe', 1, 7);
+  buildRoom(game, 'restaurant', 2, 0);
+  const base = hourlyNet(game);
+  const cafe = venueKey(1, roomAt(game, 1, 7));
+  assert.equal(cafe, `1:${roomCenter(roomAt(game, 1, 7))}`);
+  const full = hourlyNet(game, 1, { [cafe]: 1 });
+  const empty = hourlyNet(game, 1, { [cafe]: 0 });
+  assert.ok(empty < base && base < full);
+  const rent = ROOM_TYPES.cafe.income * (0.55 + game.satisfaction / 200);
+  assert.ok(Math.abs((full - empty) - rent) <= 1);
+  assert.equal(hourlyNet(game, 1, {}), base);
 });
