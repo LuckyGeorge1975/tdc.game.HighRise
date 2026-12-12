@@ -18,6 +18,7 @@ export const ROOM_TYPES = {
   cafe: { name: 'Café', width: 2, cost: 5200, income: 30, people: 4, icon: 'cafe', tag: 'Freizeit', available: 2, visitors: 16 },
   restaurant: { name: 'Restaurant', width: 3, cost: 9000, income: 46, people: 5, icon: 'restaurant', tag: 'Gastro', available: 3, visitors: 24 },
   hotel: { name: 'Hotel', width: 3, cost: 10800, income: 30, people: 6, icon: 'hotel', tag: 'Gäste', available: 4 },
+  housekeeping: { name: 'Hausmeister', width: 2, cost: 4000, income: 0, upkeep: 6, people: 2, icon: 'housekeeping', tag: 'Service', available: 4 },
   cinema: { name: 'Kino', width: 4, cost: 14000, income: 60, people: 4, icon: 'cinema', tag: 'Kultur', available: 5, visitors: 60 },
 };
 // Besuche pro Tag und Person aus diesen Räumen bei Läden, Cafés und Restaurants (Mittag, Abend).
@@ -43,6 +44,16 @@ export const roomCenter = room => room.start + (ROOM_TYPES[room.type].width - 1)
 export const venueKey = (floor, room) => `${floor}:${roomCenter(room)}`;
 
 // Räume, die den Turm angenehmer machen (heben die Zufriedenheit).
+// Ein Hausmeisterraum betreut vier Hotels. Ohne Betreuung sinkt die Hotelmiete bis auf 60 %.
+export const HOTELS_PER_HOUSEKEEPING = 4;
+export const HOTEL_MIN_SERVICE = 0.6;
+export function serviceCoverage(state) {
+  const rooms = state.floors.flat();
+  const hotels = rooms.filter(room => room.type === 'hotel').length;
+  const keepers = rooms.filter(room => room.type === 'housekeeping').length;
+  return hotels ? Math.min(1, keepers * HOTELS_PER_HOUSEKEEPING / hotels) : 1;
+}
+
 export const AMENITIES = ['cafe', 'restaurant', 'cinema'];
 // Tag 1 ist ein Montag. Büros arbeiten nur werktags, Wohnungen sind am Wochenende lebhafter.
 export const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -112,6 +123,9 @@ export function buildRoom(state, type, floor, column) {
   state.cash -= ROOM_TYPES[type].cost;
   state.floors[floor].push({ type, start: column });
   appendEvent(state, `${ROOM_TYPES[type].name} in Etage ${floor} eröffnet.`);
+  if (type === 'hotel' && serviceCoverage(state) < 1) {
+    appendEvent(state, `Hotels brauchen Hausmeister: Ein Hausmeisterraum betreut ${HOTELS_PER_HOUSEKEEPING} Hotels, sonst sinkt die Hotelmiete bis auf ${HOTEL_MIN_SERVICE * 100} %.`);
+  }
   return '';
 }
 
@@ -215,16 +229,19 @@ export function dayEvent(state, day = Math.floor(state.hour / 24)) {
 export function hourlyNet(state, reliability = 1, venueFill) {
   const demand = venueDemand(state);
   const event = dayEvent(state);
+  const hotelService = HOTEL_MIN_SERVICE + (1 - HOTEL_MIN_SERVICE) * serviceCoverage(state);
   let rent = 0;
+  let upkeep = 0;
   state.floors.forEach((floor, level) => {
     for (const room of floor) {
       const info = ROOM_TYPES[room.type];
-      rent += info.income * (event?.factor[room.type] ?? 1) *
+      upkeep += info.upkeep ?? 0;
+      rent += info.income * (event?.factor[room.type] ?? 1) * (room.type === 'hotel' ? hotelService : 1) *
         (info.visitors ? venueFill?.[venueKey(level, room)] ?? demand : 1);
     }
   });
   return Math.round(rent * reliability * (0.55 + state.satisfaction / 200)) -
-    (state.floors.length * 3 + state.lift * 4 + state.express * 6);
+    (state.floors.length * 3 + state.lift * 4 + state.express * 6 + upkeep);
 }
 
 // live (optional): { waiting, meanPeak, reliability } aus der Verkehrssimulation (traffic.js).
