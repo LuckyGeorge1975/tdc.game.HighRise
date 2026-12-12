@@ -35,6 +35,7 @@ const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1, cinema: 0, hotel: 0 }; 
 
 // Vorstellungen (Minuten seit Mitternacht, Dauer 2 h). Gäste kommen in den 15 Minuten davor und lösen so Besucherwellen aus.
 const SHOWS = { weekday: [18 * 60 + 30, 21 * 60], weekend: [13 * 60, 16 * 60, 18 * 60 + 30, 21 * 60] };
+export const cinemaShowMinutes = day => isWeekend(day) ? SHOWS.weekend : SHOWS.weekday;
 const CINEMA_CHANCE = { office: 0.18, flat: 0.25, hotel: 0.3 };
 
 export function elapsedTrafficTicks(elapsedMs, speed, maxTicks = Infinity) {
@@ -238,7 +239,7 @@ function buildPlan(t, p) {
   const weekend = isWeekend(Math.floor(t.tick / TICKS_PER_DAY));
   const cinemas = t.venues.filter(v => v.kind === 'cinema');
   if (cinemas.length && random(t) < (CINEMA_CHANCE[p.kind] ?? 0)) {
-    const shows = weekend ? SHOWS.weekend : SHOWS.weekday;
+    const shows = cinemaShowMinutes(Math.floor(t.tick / TICKS_PER_DAY));
     // Büros gehen erst nach Feierabend (letzte Vorstellung) und danach nach Hause statt zurück ins Büro.
     const show = p.kind === 'office' ? shows.at(-1) : shows[Math.floor(random(t) * shows.length)];
     const { floor, x } = cinemas[Math.floor(random(t) * cinemas.length)];

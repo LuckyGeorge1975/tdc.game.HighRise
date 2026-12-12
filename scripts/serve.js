@@ -5,7 +5,7 @@ import { basename, extname } from 'node:path';
 const port = Number(process.env.PORT ?? 3000);
 const prefix = process.env.BASE_PATH ?? '/';
 const root = new URL(process.argv.includes('--dist') ? '../dist/' : '../game/', import.meta.url);
-const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png' };
 createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   const file = path.slice(prefix.length) || 'index.html';
@@ -13,7 +13,7 @@ createServer(async (req, res) => {
   if (path.startsWith(prefix) && file === basename(file) && type) {
     try {
       const body = await readFile(new URL(file, root));
-      res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' }).end(body);
+      res.writeHead(200, { 'Content-Type': type.startsWith('text/') ? type + '; charset=utf-8' : type }).end(body);
       return;
     } catch (error) {
       if (error.code !== 'ENOENT') {
