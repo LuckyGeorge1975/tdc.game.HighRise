@@ -89,3 +89,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## VIP-Besuch
 
 - `vipVisit(state, day)` (zustandslos wie `burglary`): ~8 % der Tage ab Tag 5, nur mit ≥ 2 Sternen und Hotel/Penthouse. Zufriedenheit ≥ 75 % → Bonus (500 €/Hotel, 1200 €/Penthouse, max 12000 €, mit Debug-Faktor), sonst schlechte Presse (−3 Zufriedenheit). Meldung im Ereignisverlauf (kein UI-Element). Abschaltbar über `state.dayEvents`.
+
+## Feuer
+
+- `fire(state, day)` (zustandslos): ~6 % der Tage ab Tag 6 und ab 4 Etagen; Schaden `min(12000, Räume × 350)`, gemindert um `securityCoverage` (die Sicherheitszentrale dient auch als Brandwache, volle Abdeckung = sofort gelöscht). Bei Schaden −2 Zufriedenheit. Nur Meldung im Verlauf; abschaltbar über `state.dayEvents`.

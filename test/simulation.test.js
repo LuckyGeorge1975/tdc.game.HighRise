@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -663,4 +663,24 @@ test('VIP-Besuch: braucht Sterne und Luxuszimmer, zahlt nur bei Zufriedenheit', 
   assert.deepEqual(press.lastVipVisit, { day, bonus: 0, satisfactionLoss: 3 });
   assert.deepEqual(loadGame(JSON.stringify(state)).lastVipVisit, state.lastVipVisit);
   assert.equal(loadGame(JSON.stringify({ ...state, lastVipVisit: { ...state.lastVipVisit, day: day + 1 } })).lastVipVisit, undefined);
+});
+
+test('Feuer: seltener Tagesschaden, Sicherheitszentralen mindern ihn', () => {
+  const state = newGame();
+  state.cash = 1e7;
+  state.milestone = 4;
+  const days = Array.from({ length: 400 }, (_, day) => day);
+  assert.equal(days.filter(day => fire(state, day)).length, 0);   // weniger als 4 Etagen
+  while (state.floors.length < 8) buildFloor(state);
+  for (let f = 1; f < 8; f++) for (const start of [0, 7]) if (!roomAt(state, f, start)) buildRoom(state, 'office', f, start);
+  const fires = days.map(day => fire(state, day)).filter(Boolean);
+  assert.ok(fires.length > 5 && fires.length < 60, fires.length);
+  assert.ok(fires.every(f => f.damage <= FIRE_MAX_LOSS && f.loss === f.damage && !f.prevented));
+  for (const f of [1, 2]) state.floors[f] = [];
+  const msg = buildRoom(state, 'security', 1, 7); assert.equal(msg, '', msg);
+  assert.equal(buildRoom(state, 'security', 2, 7), '');
+  const covered = days.map(day => fire(state, day)).filter(Boolean);
+  assert.ok(covered.every(f => f.prevented && f.loss === 0));
+  state.dayEvents = false;
+  assert.equal(days.filter(day => fire(state, day)).length, 0);
 });

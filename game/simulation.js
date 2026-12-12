@@ -315,6 +315,19 @@ export function dayEvent(state, day = Math.floor(state.hour / 24)) {
   return Object.keys(event.factor).some(type => types.has(type)) ? event : null;
 }
 
+// Brände: An etwa jedem 16. Tag (ab Tag 6, ab 4 Etagen) brennt es irgendwo im Turm. Der Schaden wächst mit der Zahl der Räume;
+// die Sicherheitszentralen (Brandwache) mindern ihn im Verhältnis ihrer Abdeckung, volle Abdeckung löscht das Feuer sofort.
+export const FIRE_LOSS_PER_ROOM = 350;
+export const FIRE_MAX_LOSS = 12000;
+export function fire(state, day = Math.floor(state.hour / 24)) {
+  if (state.dayEvents === false || day < 6 || state.floors.length < 4 || dayHash(day * 13 + 5) % 100 >= 6) return null;
+  const rooms = allRooms(state).length;
+  if (!rooms) return null;
+  const damage = Math.min(FIRE_MAX_LOSS, rooms * FIRE_LOSS_PER_ROOM);
+  const coverage = securityCoverage(state);
+  return { damage, loss: Math.round(damage * (1 - coverage)), prevented: coverage >= 1 };
+}
+
 // VIP-Besuch: An etwa jedem zwölften Tag (ab Tag 5) kündigt sich ein Prominenter an, sobald der Turm mindestens 2 Sterne hat und
 // ein Hotel oder Penthouse besitzt. Bei Zufriedenheit >= VIP_MIN_SATISFACTION zahlt er (und sein Gefolge) einen Bonus je
 // Luxuszimmer, sonst gibt es schlechte Presse (Zufriedenheit -3).
@@ -441,6 +454,13 @@ export function advanceHour(state, live, options = {}) {
       state.satisfaction -= satisfactionLoss;
       state.lastVipVisit = { day, bonus: 0, satisfactionLoss };
       appendEvent(state, `VIP-Besuch: Der Promi war unzufrieden, schlechte Presse (ab ${VIP_MIN_SATISFACTION} % Zufriedenheit zahlt er).`);
+    }
+    const blaze = fire(state);
+    if (blaze?.prevented) appendEvent(state, 'Feuer im Turm: Die Brandwache hat es sofort gelöscht.');
+    else if (blaze) {
+      state.cash -= blaze.loss;
+      state.satisfaction = Math.max(0, state.satisfaction - 2);
+      appendEvent(state, `Feuer im Turm: −${blaze.loss.toLocaleString('de-DE')} €. Sicherheitszentralen mindern den Schaden.`);
     }
     const theft = burglary(state);
     if (theft?.prevented) appendEvent(state, 'Einbruchsversuch: Der Sicherheitsdienst hat die Täter gestellt.');
