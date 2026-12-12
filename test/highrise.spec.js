@@ -151,6 +151,7 @@ test('Raumdetails sind per Touch erreichbar und erhalten das gewählte Bauwerkze
     await expect(details.locator('#room-rent')).toHaveText('17 €/h');
     await expect(details.locator('#room-forecast')).toHaveText('17 €/h');
     await expect(details.locator('#room-warning')).toContainText('2 von 3 Verwarnungen');
+    await expect(details.locator('#room-visits')).toHaveText('0 heute · 0 gestern');
     await details.getByRole('button', { name: 'Raumdetails schließen' }).tap();
     await expect(room).toBeFocused();
     await expect(page.locator('#current-tool')).toContainText('Büro');

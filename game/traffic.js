@@ -44,7 +44,7 @@ function random(t) {
 const between = (t, from, to) => from + Math.floor(random(t) * (to - from + 1));
 const walkTicks = (t, distance) => Math.ceil(Math.abs(distance) / t.config.cellsPerTick);
 const dayTick = t => t.tick % TICKS_PER_DAY;
-const freshDay = () => ({ boardings: 0, waitSum: 0, waitMax: 0, queueMax: 0, stressMax: 0, tried: 0, giveUps: 0 });
+const freshDay = () => ({ boardings: 0, waitSum: 0, waitMax: 0, queueMax: 0, stressMax: 0, tried: 0, giveUps: 0, visits: {} });
 
 export function createTraffic(game, options = {}) {
   const { seed = 1, minute = 0, strikes = {}, ...config } = options;
@@ -75,7 +75,9 @@ const roomCenter = room => room.start + (ROOM_TYPES[room.type].width - 1) / 2;
 
 const isIntegerBetween = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const isNonnegative = value => Number.isFinite(value) && value >= 0;
-const isDay = day => day && Object.keys(freshDay()).every(key => isNonnegative(day[key]));
+const isVisits = visits => visits === undefined ||
+  (visits && typeof visits === 'object' && !Array.isArray(visits) && Object.values(visits).every(isNonnegative));
+const isDay = day => day && Object.keys(freshDay()).every(key => key === 'visits' ? isVisits(day[key]) : isNonnegative(day[key]));
 
 // Ältere Spielstände starten den Verkehr zur gespeicherten Spielstunde neu.
 export function restoreTraffic(game, saved) {
@@ -299,7 +301,25 @@ function arriveWalking(t, p) {
     p.state = p.leg.out ? 'away' : 'idle';
     p.leg = null;
     p.via = null;
+    countVisit(t, p);
   }
+}
+
+const venueKey = (floor, x) => `${floor}:${x}`;
+
+// Ein Besuch zählt, wenn jemand ein Lokal ansteuert, das nicht sein eigener Arbeitsplatz oder sein Zimmer ist.
+function countVisit(t, p) {
+  if (p.state !== 'idle' || (p.floor === p.roomFloor && p.x === p.homeX)) return;
+  if (!t.venues.some(v => v.floor === p.floor && v.x === p.x)) return;
+  t.day.visits ??= {};
+  const key = venueKey(p.floor, p.x);
+  t.day.visits[key] = (t.day.visits[key] ?? 0) + 1;
+}
+
+// Besuche eines Lokals: heute und am Vortag.
+export function venueVisits(t, floor, room) {
+  const key = venueKey(floor, roomCenter(room));
+  return { today: t.day.visits?.[key] ?? 0, yesterday: t.lastDay?.visits?.[key] ?? 0 };
 }
 
 function stepPerson(t, p) {

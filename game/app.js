@@ -7,7 +7,7 @@ import {
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, TICKS_PER_MINUTE, MAX_CATCH_UP_TICKS, elapsedTrafficTicks, createTraffic, restoreTraffic,
-  syncPopulation, setCars, liveStats, inService, queueOnFloor,
+  syncPopulation, setCars, liveStats, inService, queueOnFloor, venueVisits,
   tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
 
@@ -430,6 +430,11 @@ function updateRoomDetails() {
   byId('room-rent').textContent = rentPerHour(info.income);
   byId('room-forecast-row').hidden = !info.visitors;
   byId('room-forecast').textContent = info.visitors ? rentPerHour(info.income * venueDemand(state)) : '';
+  byId('room-visits-row').hidden = !info.visitors;
+  if (info.visitors) {
+    const visits = venueVisits(traffic, floor, room);
+    byId('room-visits').textContent = `${visits.today} heute · ${visits.yesterday} gestern`;
+  }
   warning.textContent = `Aufzugsverkehr: ${strikes} von ${traffic.config.maxStrikes} Verwarnungen bis zum Auszug.`;
   warning.hidden = !strikes;
 }
