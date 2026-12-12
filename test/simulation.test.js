@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -256,4 +256,29 @@ test('Wirtschaftsrichtwerte: Büro-Gastro-Blöcke bringen je Feld ähnlich viel 
     assert.ok(value > offices * 0.9, `${value} vs ${offices}`);
     assert.ok(value < offices * 1.3, `${value} vs ${offices}`);
   }
+});
+
+test('Der Schnellaufzug braucht Höhe und Budget, lässt sich nur einmal bauen und kostet Betrieb', () => {
+  const state = newGame();
+  state.cash = 1e6;
+  assert.match(upgradeExpress(state), new RegExp(String(EXPRESS_MIN_FLOORS)));
+  while (state.floors.length < EXPRESS_MIN_FLOORS) buildFloor(state);
+  const before = hourlyNet(state);
+  state.cash = EXPRESS_COST - 1;
+  assert.ok(upgradeExpress(state));
+  state.cash = EXPRESS_COST;
+  assert.equal(upgradeExpress(state), '');
+  assert.equal(state.cash, 0);
+  assert.equal(state.express, 1);
+  assert.ok(upgradeExpress(state));
+  assert.equal(hourlyNet(state), before - 6);
+  assert.deepEqual(loadGame(JSON.stringify(state)), state);
+});
+
+test('Spielstände ohne Schnellaufzug-Feld bleiben ladbar, ungültige Werte nicht', () => {
+  const old = newGame();
+  delete old.express;
+  assert.equal(loadGame(JSON.stringify(old)).express, 0);
+  old.express = 2;
+  assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
 });

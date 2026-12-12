@@ -2,7 +2,7 @@ import { drawIcons } from './icons.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
-  upgradeLift, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
   unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
 } from './simulation.js';
 import {
@@ -61,7 +61,7 @@ const dots = new Map();
 
 function startTraffic() {
   traffic = restoreTraffic(state, state.traffic) ??
-    createTraffic(state, { seed: state.hour + 1, minute: state.hour * 60, cars: state.lift, strikes: state.strikes });
+    createTraffic(state, { seed: state.hour + 1, minute: state.hour * 60, cars: state.lift, express: state.express, strikes: state.strikes });
   delete state.traffic;
   displayedCarFloors = [];
   carry = 0;
@@ -178,6 +178,11 @@ function updateTools() {
   byId('floor-price').textContent = state.floors.length >= MAX_FLOORS ? 'Maximum' : money(FLOOR_COST);
   byId('lift-build').disabled = state.lift >= MAX_LIFT;
   byId('lift-price').textContent = state.lift >= MAX_LIFT ? 'Maximum' : money(state.lift * LIFT_COST);
+  const expressTall = state.floors.length >= EXPRESS_MIN_FLOORS;
+  byId('express-build').disabled = Boolean(state.express);
+  byId('express-price').textContent = state.express ? 'Gebaut' : money(EXPRESS_COST);
+  byId('express-label').textContent = state.express ? `Hält alle ${EXPRESS_EVERY} Etagen` :
+    expressTall ? `Hält alle ${EXPRESS_EVERY} Etagen` : `Ab ${EXPRESS_MIN_FLOORS} Stockwerken`;
   const cabLabel = state.lift === 1 ? '1 Kabine' : `${state.lift} Kabinen`;
   byId('lift-label').textContent = state.lift < MAX_LIFT ? `${cabLabel} · +${traffic.config.carCapacity} Plätze` : cabLabel;
   byId('demolish').setAttribute('aria-pressed', String(selected === 'demolish'));
@@ -238,7 +243,7 @@ function drawTower() {
   const rows = [];
   for (let floor = state.floors.length - 1; floor >= 0; floor--) {
     const row = document.createElement('div');
-    row.className = 'floor';
+    row.className = floor > 0 && state.express && isExpressStop(floor) ? 'floor sky' : 'floor';
     const number = document.createElement('span');
     number.className = 'floor-number';
     number.textContent = floor === 0 ? 'EG' : String(floor).padStart(2, '0');
@@ -307,7 +312,7 @@ function finishAction(result, success) {
   announce(result || success, Boolean(result));
   if (result) return false;
   syncPopulation(traffic, state);
-  setCars(traffic, state.lift);
+  setCars(traffic, state.lift, state.express);
   ensureCars();
   renderTraffic(carry);
   updateTrafficInfo();
@@ -428,6 +433,12 @@ grid.addEventListener('click', event => {
   }
 });
 byId('floor-build').addEventListener('click', addFloor);
+byId('express-build').addEventListener('click', () => {
+  if (finishAction(upgradeExpress(state), 'Schnellaufzug gebaut.')) {
+    drawTower();
+    closeBuildSheet();
+  }
+});
 byId('lift-build').addEventListener('click', () => {
   if (finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) closeBuildSheet();
 });
@@ -528,18 +539,20 @@ function ensureCars() {
 
 function renderTraffic(alpha, elapsed = 0) {
   if (reducedMotion.matches) alpha = 0;
-  const maxCarTravel = elapsed * state.speed / CAR_MS_PER_FLOOR;
+  const maxCarTravel = elapsed * state.speed / CAR_MS_PER_FLOOR;      // Etagen je Frame für normale Kabinen
   traffic.cars.forEach((car, index) => {
-    const target = car.floor + (car.phase === 'moving' ? car.dir * alpha : 0);
+    const target = car.floor + (car.phase === 'moving' ? car.dir * (car.step ?? 1) * alpha : 0);
     const previous = displayedCarFloors[index] ?? target;
     const delta = target - previous;
     // Das Bewegungstempo der Anzeige beeinflusst die Verkehrssimulation nicht.
-    const displayed = reducedMotion.matches || Math.abs(delta) <= maxCarTravel ? target :
-      previous + Math.sign(delta) * maxCarTravel;
+    const travel = maxCarTravel * (car.express ? EXPRESS_EVERY : 1);
+    const displayed = reducedMotion.matches || Math.abs(delta) <= travel ? target :
+      previous + Math.sign(delta) * travel;
     displayedCarFloors[index] = displayed;
     liftCars[index].style.setProperty('--car-y', `${surface(displayed)}px`);
     liftCars[index].textContent = car.load.length || '';
     liftCars[index].classList.toggle('service', inService(traffic, car));
+    liftCars[index].classList.toggle('express', Boolean(car.express));
   });
   const alive = new Set();
   for (const p of traffic.persons) {
@@ -575,10 +588,11 @@ function updateTrafficInfo() {
   traffic.cars.forEach((car, index) => {
     if (inService(traffic, car)) service.push(serviceLabel(index + 1, car.service.until));
   });
-  const available = traffic.cars.length - service.length;
-  byId('capacity').textContent = service.length
-    ? `${available} von ${traffic.cars.length} in Betrieb`
-    : `${available} × ${traffic.config.carCapacity} Plätze`;
+  const locals = traffic.cars.filter(car => !car.express).length;
+  const available = locals - service.length;
+  byId('capacity').textContent = (service.length
+    ? `${available} von ${locals} in Betrieb`
+    : `${available} × ${traffic.config.carCapacity} Plätze`) + (locals < traffic.cars.length ? ' + Express' : '');
   const serviceStatus = byId('lift-service');
   const serviceMessage = service.join(' · ');
   if (serviceStatus.textContent !== serviceMessage) serviceStatus.textContent = serviceMessage;
