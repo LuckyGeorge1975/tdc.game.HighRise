@@ -465,3 +465,49 @@ test('Der Schnellaufzug lässt sich zweimal bauen, danach ist der Schacht voll',
   await expect(page.locator('.lift-car.express')).toHaveCount(2);
   await expect(page.locator('#capacity')).toContainText('2 × Express');
 });
+
+test('Einstellungen: Der Debug-Einnahmen-Faktor wirkt sofort, bleibt nach dem Neuladen und lässt sich zurücksetzen', async ({ page }) => {
+  const game = { ...newGame(), speed: 0 };
+  await page.addInitScript(saved => { if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved); }, JSON.stringify(game));
+  await page.goto('./');
+  const net = async () => Number((await page.locator('#hourly-net').textContent()).match(/[+-]?\d+/)[0]);
+  const base = await net();
+  expect(base).toBeGreaterThan(0);
+  await expect(page.locator('#hourly-net')).not.toContainText('Debug');
+
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Einstellungen' });
+  await expect(dialog.getByRole('heading', { name: 'Debug' })).toBeVisible();
+  const slider = dialog.getByLabel('Einnahmen-Faktor');
+  await expect(slider).toHaveAttribute('min', '0.5');
+  await expect(slider).toHaveAttribute('max', '10');
+  await expect(dialog.locator('output')).toHaveText('1,0 ×');
+  await slider.fill('3');
+  await expect(dialog.locator('output')).toHaveText('3,0 ×');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#hourly-net')).toContainText('Debug ×3');
+  expect(await net()).toBeGreaterThanOrEqual(base * 3 - 2);
+
+  await page.reload();
+  await expect(page.locator('#hourly-net')).toContainText('Debug ×3');
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  await expect(dialog.getByLabel('Einnahmen-Faktor')).toHaveValue('3');
+  await dialog.getByRole('button', { name: 'Debug: Standardwerte' }).click();
+  await expect(dialog.locator('output')).toHaveText('1,0 ×');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#hourly-net')).not.toContainText('Debug');
+  expect(await net()).toBe(base);
+});
+
+test('Einstellungen sind auf schmalen Bildschirmen über die Spielhilfe erreichbar', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('./');
+  await expect(page.locator('#settings-open')).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await page.getByRole('button', { name: 'Spielhilfe', exact: true }).click();
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Einstellungen' });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#help')).not.toHaveAttribute('open', '');
+  await expect(dialog.getByLabel('Einnahmen-Faktor')).toBeVisible();
+});

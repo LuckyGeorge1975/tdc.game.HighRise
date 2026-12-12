@@ -1,6 +1,8 @@
 import { drawIcons } from './icons.js';
 import { residentProfiles } from './resident-profiles.js';
 import { SimulationClock } from './simulation-clock.js';
+import { SETTINGS_KEY, loadSettings, incomeMultiplier } from './settings.js';
+import { initSettingsUI, saveSettings } from './settings-ui.js';
 import { TrafficPresentation } from './traffic-presentation.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
@@ -49,6 +51,12 @@ try {
   state = loadGame(localStorage.getItem(saveKey));
 } catch {
   // The game can run with storage disabled.
+}
+let settings = loadSettings(null);
+try {
+  settings = loadSettings(localStorage.getItem(SETTINGS_KEY));
+} catch {
+  // Ohne Speicher gelten die Standardwerte.
 }
 let selected = 'office';
 let focusCell = { floor: 2, column: 0 };
@@ -214,8 +222,11 @@ function updateHud() {
   byId('clock').textContent = hourLabel(state.hour);
   byId('cash').textContent = money(state.cash);
   const live = liveStats(traffic);
-  const net = hourlyNet(state, live.reliability, live.venueFill);
-  byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto`;
+  const multiplier = incomeMultiplier(settings);
+  const rawNet = hourlyNet(state, live.reliability, live.venueFill);
+  const net = rawNet > 0 ? Math.round(rawNet * multiplier) : rawNet;
+  const debugNote = multiplier === 1 ? '' : ` · Debug ×${String(multiplier).replace('.', ',')}`;
+  byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto${debugNote}`;
   byId('hourly-net').classList.toggle('warning', net < 0);
   byId('population').textContent = `${numbers.format(people)} Pers.`;
   byId('satisfaction').textContent = `${state.satisfaction} %`;
@@ -592,7 +603,7 @@ function advanceClock() {
   handleTrafficEvents();
   if (traffic.tick % TICKS_PER_HOUR !== 0) return;
   const previousGoal = state.milestone;
-  advanceHour(state, liveStats(traffic));
+  advanceHour(state, liveStats(traffic), { incomeMultiplier: incomeMultiplier(settings) });
   if (state.milestone !== previousGoal) {
     const unlocked = unlockedBy(state.milestone);
     announce(`Stadtziel erreicht · ${GOALS[previousGoal].title}${unlocked.length ? ` · ${unlocked.join(', ')} freigeschaltet` : ''}`);
@@ -795,9 +806,19 @@ for (const button of speedButtons) {
 }
 
 const help = byId('help');
+const settingsDialog = byId('settings');
+initSettingsUI({
+  dialog: settingsDialog,
+  openButtons: [byId('settings-open'), byId('settings-open-help')],
+  settings,
+  onChange: () => {
+    saveSettings(settings);
+    updateHud();
+  },
+});
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || help.open || buildSheet.open || roomSheet.open || !selected) return;
+  if (event.key !== 'Escape' || help.open || settingsDialog.open || buildSheet.open || roomSheet.open || !selected) return;
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
 });
