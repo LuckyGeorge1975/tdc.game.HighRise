@@ -64,7 +64,7 @@ export function unlockedBy(milestone) {
 export function newGame() {
   return {
     version: 1, cash: 42000, hour: 8, satisfaction: 76, lift: 1, express: 0, queue: 0,
-    milestone: 0, speed: 1, strikes: {},
+    milestone: 0, speed: 1, strikes: {}, dayEvents: true,
     floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }],
       [{ type: 'office', start: 6 }]],
     history: [{ hour: 8, message: 'Der Turm ist eröffnet.' }],
@@ -185,15 +185,41 @@ export function liftCapacity(state) {
   return [0, 22, 65, 165][state.lift];
 }
 
+// Tagesereignisse: Etwa jeder dritte Tag bringt eine Besonderheit, die die Miete einzelner Raumarten verändert.
+// Zustandslos aus der Tagesnummer berechnet (kein Zufallsgenerator im Spielstand), daher reproduzierbar.
+export const DAY_EVENTS = [
+  { id: 'fair', title: 'Messe in der Stadt', text: 'Hotels, Restaurants und Cafés sind gefragt (+40 % Miete).', factor: { hotel: 1.4, restaurant: 1.4, cafe: 1.4 } },
+  { id: 'street-party', title: 'Straßenfest', text: 'Läden und Cafés machen mehr Umsatz (+40 % Miete).', factor: { shop: 1.4, cafe: 1.4 } },
+  { id: 'slump', title: 'Konjunkturflaute', text: 'Büros zahlen weniger (−20 % Miete).', factor: { office: 0.8 } },
+  { id: 'housing-boom', title: 'Wohnungsmangel', text: 'Wohnungen sind gefragt (+25 % Miete).', factor: { flat: 1.25 } },
+];
+const dayHash = day => {
+  let z = Math.imul(day + 1, 0x9e3779b1) >>> 0;
+  z = Math.imul(z ^ (z >>> 15), 0x85ebca6b) >>> 0;
+  z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35) >>> 0;
+  return (z ^ (z >>> 16)) >>> 0;
+};
+// Das Ereignis eines Tages (0 = erster Tag) oder null. Ist keine betroffene Raumart im Turm, zählt der Tag als ruhig.
+export function dayEvent(state, day = Math.floor(state.hour / 24)) {
+  if (state.dayEvents === false || day < 2) return null;     // die ersten beiden Tage bleiben ruhig
+  const hash = dayHash(day);
+  if (hash % 100 >= 33) return null;
+  const event = DAY_EVENTS[Math.floor(hash / 100) % DAY_EVENTS.length];
+  const types = new Set(state.floors.flat().map(room => room.type));
+  return Object.keys(event.factor).some(type => types.has(type)) ? event : null;
+}
+
 // venueFill (optional): gemessene Auslastung je Lokal (0 bis 1, Schlüssel `venueKey`) aus dem Verkehr.
 // Lokale ohne Messwert (noch keine Besuchsdaten) rechnen mit der Erwartung `venueDemand`.
 export function hourlyNet(state, reliability = 1, venueFill) {
   const demand = venueDemand(state);
+  const event = dayEvent(state);
   let rent = 0;
   state.floors.forEach((floor, level) => {
     for (const room of floor) {
       const info = ROOM_TYPES[room.type];
-      rent += info.income * (info.visitors ? venueFill?.[venueKey(level, room)] ?? demand : 1);
+      rent += info.income * (event?.factor[room.type] ?? 1) *
+        (info.visitors ? venueFill?.[venueKey(level, room)] ?? demand : 1);
     }
   });
   return Math.round(rent * reliability * (0.55 + state.satisfaction / 200)) -
@@ -219,7 +245,11 @@ export function advanceHour(state, live) {
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
   state.cash += hourlyNet(state, live?.reliability, live?.venueFill);
-  if (clock === 0) appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
+  if (clock === 0) {
+    appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
+    const event = dayEvent(state);
+    if (event) appendEvent(state, `${event.title}: ${event.text}`);
+  }
 
   const goal = GOALS[state.milestone];
   if (goal && state.floors.length >= goal.floors && people >= goal.population && state.satisfaction >= goal.satisfaction) {
@@ -239,6 +269,7 @@ export function loadGame(raw) {
         !Array.isArray(saved.floors[0]) || saved.floors[0].length ||
         !Number.isSafeInteger(saved.cash) || !Number.isSafeInteger(saved.hour) || saved.hour < 0 ||
         !Number.isInteger(saved.lift) || saved.lift < 1 || saved.lift > MAX_LIFT ||
+        (saved.dayEvents !== undefined && typeof saved.dayEvents !== 'boolean') ||
         (saved.express !== undefined && !(Number.isInteger(saved.express) && saved.express >= 0 && saved.express <= EXPRESS_MAX)) ||
         !Number.isInteger(saved.milestone) || saved.milestone < 0 || saved.milestone > GOALS.length ||
         !Number.isInteger(saved.satisfaction) || saved.satisfaction < 0 || saved.satisfaction > 100 ||
@@ -257,6 +288,7 @@ export function loadGame(raw) {
       }
     }
     saved.express ??= 0;
+    saved.dayEvents ??= true;
     const strikes = saved.strikes;
     saved.strikes = strikes && typeof strikes === 'object' && !Array.isArray(strikes) &&
       Object.entries(strikes).every(([key, count]) => /^\d+:\d+$/.test(key) && Number.isInteger(count) && count >= 1 && count <= 9) ?
