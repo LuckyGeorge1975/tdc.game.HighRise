@@ -1,6 +1,16 @@
 import { test, expect } from '@playwright/test';
-import { ROOM_TYPES, GOALS, advanceHour, buildRoom, dayEvent, hourlyNet, newGame, vipVisit } from '../game/simulation.js';
+import { ROOM_TYPES, GOALS, advanceHour, buildRoom, dayEvent, hourlyNet, newGame as emptyGame, vipVisit } from '../game/simulation.js';
 import { createTraffic, tick, TICKS_PER_HOUR, TICKS_PER_MINUTE } from '../game/traffic.js';
+
+// Eingerichteter Beispielturm (früher der Startzustand). Das echte neue Spiel startet leer, siehe letzten Test.
+const newGame = () => ({
+  ...emptyGame(), cash: 42000,
+  floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }], [{ type: 'office', start: 6 }]],
+});
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(saved => { if (!localStorage.getItem('highrise.save.v1') && !sessionStorage.getItem('leerstart')) localStorage.setItem('highrise.save.v1', saved); },
+    JSON.stringify({ ...newGame(), speed: 1 }));
+});
 
 test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy sichtbar', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
@@ -139,7 +149,7 @@ test('Sichtbare Schritte laufen weiter, wenn der simulierte Weg schon beendet is
     floor: 1, x: 1, state: 'walking', stage: 'final', timer: 3, leg: { at: 0, floor: 1, x: 8 },
   });
   await page.addInitScript(saved => {
-    if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+    if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', saved); }
   }, JSON.stringify({ ...game, traffic }));
   const now = new Date();
   await page.clock.install({ time: now });
@@ -385,7 +395,7 @@ test('Der Verkehr setzt eine laufende Aufzugfahrt nach dem Neuladen fort', async
   expect(riders).toBeGreaterThan(0);
 
   await page.addInitScript(saved => {
-    if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+    if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', saved); }
   }, JSON.stringify({ ...game, traffic }));
   await page.clock.install();
   await page.goto('./');
@@ -463,7 +473,7 @@ test('Aktive Wartung zeigt nach dem Laden die verbleibenden Kabinen und die gena
   const traffic = createTraffic(game, { minute: 13 * 60 + 46, cars: game.lift });
   traffic.cars[1].service = { from: traffic.tick - TICKS_PER_HOUR, until: traffic.tick + TICKS_PER_MINUTE };
   await page.addInitScript(saved => {
-    if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+    if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', saved); }
   }, JSON.stringify({ ...game, traffic }));
   const now = new Date();
   await page.clock.install({ time: now });
@@ -482,7 +492,7 @@ test('Aktive Wartung zeigt nach dem Laden die verbleibenden Kabinen und die gena
 test('Der Tab holt die Zeit einmalig nach und respektiert die Spielpause', async ({ page }) => {
   const game = { ...newGame(), hour: 21, speed: 3 };
   await page.addInitScript(saved => {
-    if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+    if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', saved); }
   }, JSON.stringify(game));
   const now = new Date();
   await page.clock.install({ time: now });
@@ -583,7 +593,7 @@ test('Der Schnellaufzug lässt sich zweimal bauen, danach ist der Schacht voll',
 
 test('Einstellungen: Der Debug-Einnahmen-Faktor wirkt sofort, bleibt nach dem Neuladen und lässt sich zurücksetzen', async ({ page }) => {
   const game = { ...newGame(), speed: 0 };
-  await page.addInitScript(saved => { if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved); }, JSON.stringify(game));
+  await page.addInitScript(saved => { if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', saved); } }, JSON.stringify(game));
   await page.goto('./');
   const net = async () => Number((await page.locator('#hourly-net').textContent()).match(/[+-]?\d+/)[0]);
   const base = await net();
@@ -639,7 +649,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
   test('Erweitern, Schacht versetzen und im Untergeschoss bauen', async ({ page }) => {
     const saved = { ...newGame(), cash: 100000, speed: 0 };
     await page.addInitScript(game => {
-      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', JSON.stringify(game));
+      if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', JSON.stringify(game)); }
     }, saved);
     await page.goto('./');
     await page.getByText('Grundriss erweitern', { exact: true }).tap();
@@ -684,7 +694,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
   test('Penthouse zeigt Bauhöhe, Luxusmiete und Anwesenheit', async ({ page }) => {
     const saved = { ...newGame(), cash: 100000, speed: 0, satisfaction: 70, milestone: 4 };
     await page.addInitScript(game => {
-      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', JSON.stringify(game));
+      if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', JSON.stringify(game)); }
     }, saved);
     await page.goto('./');
     const card = page.getByRole('button', { name: /^Penthouse / });
@@ -781,7 +791,7 @@ test('VIP-Ergebnis auf dem Smartphone bleibt nach dem Neuladen bis Mitternacht s
     advanceHour(saved, { waiting: 0, meanPeak: 0, reliability: 1 }, { incomeMultiplier: 2 });
     advanceHour(press, { waiting: 0, meanPeak: 0, reliability: 1 });
     await page.addInitScript(game => {
-      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', JSON.stringify(game));
+      if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', JSON.stringify(game)); }
     }, saved);
     const banner = page.getByRole('complementary', { name: 'VIP-Besuch' });
     await page.goto('./');
@@ -809,4 +819,11 @@ test('VIP-Ergebnis auf dem Smartphone bleibt nach dem Neuladen bis Mitternacht s
   } finally {
     await page.close();
   }
+});
+
+test('Ein neues Spiel startet mit Erdgeschoss und Lobby ohne Räume', async ({ page }) => {
+  await page.addInitScript(() => { sessionStorage.setItem('leerstart', '1'); localStorage.removeItem('highrise.save.v1'); });
+  await page.goto('./');
+  await expect(page.locator('.room')).toHaveCount(0);
+  await expect(page.locator('.lobby').first()).toBeVisible();
 });

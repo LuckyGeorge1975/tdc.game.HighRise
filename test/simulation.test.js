@@ -3,10 +3,16 @@ import assert from 'node:assert/strict';
 import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
-  newGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
+  newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
   upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
+
+// Eingerichteter Beispielturm (früher der Startzustand); das neue Spiel beginnt nur mit Erdgeschoss und Lobby.
+const newGame = () => ({
+  ...emptyGame(), cash: 42000,
+  floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }], [{ type: 'office', start: 6 }]],
+});
 
 test('Bau verändert Budget und Belegung erst bei einem gültigen Bauplatz', () => {
   const state = newGame();
@@ -141,9 +147,9 @@ test('Spielstände lassen sich laden, ungültige Raster fallen auf einen neuen T
   const state = newGame();
   buildFloor(state);
   assert.deepEqual(loadGame(JSON.stringify(state)), state);
-  for (const raw of [null, '{}', '{', '{"version":0}']) assert.deepEqual(loadGame(raw), newGame());
+  for (const raw of [null, '{}', '{', '{"version":0}']) assert.deepEqual(loadGame(raw), emptyGame());
   state.floors[1].push({ type: 'office', start: 5 });
-  assert.deepEqual(loadGame(JSON.stringify(state)), newGame());
+  assert.deepEqual(loadGame(JSON.stringify(state)), emptyGame());
 });
 
 test('Restaurant und Hotel werden erst durch spätere Stadtziele frei und nennen das nötige Ziel', () => {
@@ -287,7 +293,7 @@ test('Spielstände ohne Schnellaufzug-Feld bleiben ladbar, ungültige Werte nich
   assert.equal(loadGame(JSON.stringify(old)).express, EXPRESS_MAX);
   for (const bad of [EXPRESS_MAX + 1, -1, 1.5, '1']) {
     old.express = bad;
-    assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
+    assert.deepEqual(loadGame(JSON.stringify(old)), emptyGame());
   }
 });
 
@@ -340,7 +346,7 @@ test('Das Endziel verlangt einen dichten Turm und Spielstände mit vier Zielen l
   old.milestone = GOALS.length;
   assert.equal(loadGame(JSON.stringify(old)).milestone, GOALS.length);
   old.milestone = GOALS.length + 1;
-  assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
+  assert.deepEqual(loadGame(JSON.stringify(old)), emptyGame());
 });
 
 function eventTower() {
@@ -394,7 +400,7 @@ test('Das Ereignisfeld ist optional beim Laden und muss ein Wahrheitswert sein',
   old.dayEvents = false;
   assert.equal(loadGame(JSON.stringify(old)).dayEvents, false);
   old.dayEvents = 'ja';
-  assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
+  assert.deepEqual(loadGame(JSON.stringify(old)), emptyGame());
 });
 
 test('Das Kino ist das Belohnungsgebäude des vierten Stadtziels und zählt als Annehmlichkeit', () => {
@@ -490,9 +496,9 @@ test('Verkaufsdaten der Eigentumswohnungen überstehen das Speichern und werden 
   const old = newGame();
   delete old.condoSales;
   assert.equal(loadGame(JSON.stringify(old)).condoSales, 0);
-  for (const bad of [-1, 1.5, '2']) assert.deepEqual(loadGame(JSON.stringify({ ...old, condoSales: bad })), newGame());
+  for (const bad of [-1, 1.5, '2']) assert.deepEqual(loadGame(JSON.stringify({ ...old, condoSales: bad })), emptyGame());
   state.floors[1][0].since = -5;
-  assert.deepEqual(loadGame(JSON.stringify(state)), newGame());
+  assert.deepEqual(loadGame(JSON.stringify(state)), emptyGame());
 });
 
 function securityTower(floors, guards) {
@@ -683,4 +689,15 @@ test('Feuer: seltener Tagesschaden, Sicherheitszentralen mindern ihn', () => {
   assert.ok(covered.every(f => f.prevented && f.loss === 0));
   state.dayEvents = false;
   assert.equal(days.filter(day => fire(state, day)).length, 0);
+});
+
+test('Das neue Spiel beginnt nur mit Erdgeschoss und Lobby', () => {
+  const state = emptyGame();
+  assert.equal(state.floors.length, 1);
+  assert.deepEqual(state.floors[0], []);
+  assert.equal(population(state), 0);
+  assert.ok(state.cash >= FLOOR_COST + 3 * ROOM_TYPES.office.cost);   // reicht für eine Etage und erste Büros
+  assert.equal(buildRoom(state, 'office', 1, 0).length > 0, true);    // Etage 1 existiert noch nicht
+  assert.equal(buildFloor(state), '');
+  assert.equal(buildRoom(state, 'office', 1, 0), '');
 });

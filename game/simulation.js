@@ -108,11 +108,10 @@ export function unlockedBy(milestone) {
 
 export function newGame() {
   return {
-    version: 1, cash: 42000, hour: 8, satisfaction: 76, lift: 1, express: 0, queue: 0,
+    version: 1, cash: 40000, hour: 8, satisfaction: 76, lift: 1, express: 0, queue: 0,
     milestone: 0, speed: 1, strikes: {}, dayEvents: true, condoSales: 0, stars: 0,
-    floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }],
-      [{ type: 'office', start: 6 }]],
-    history: [{ hour: 8, message: 'Der Turm ist eröffnet.' }],
+    floors: [[]],     // nur das Erdgeschoss mit Lobby neben dem Aufzug; alles Weitere baut der Spieler
+    history: [{ hour: 8, message: 'Das Grundstück ist erschlossen: Lobby und Aufzug stehen, der Rest liegt bei dir.' }],
   };
 }
 
