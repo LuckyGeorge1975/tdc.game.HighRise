@@ -123,9 +123,12 @@ test('Stadtziele sind erreichbar, Prämien einmalig und das Café wird freigesch
       }
     }
     const before = state.cash;
-    advanceHour(state);
+    const index = state.milestone;
+    for (let hours = 0; state.milestone === index && hours < 60; hours++) advanceHour(state);
+    assert.equal(state.milestone, index + 1, goal.title);
     assert.ok(state.cash >= before + goal.reward);
   }
+  assert.match(state.history[0].message, /Alle Stadtziele erreicht/);
   assert.equal(state.milestone, GOALS.length);
   assert.equal(buildRoom(state, 'cafe', 1, 3), '');
   const before = state.cash;
@@ -324,4 +327,17 @@ test('Die zweite Schnellkabine kostet mehr, bringt weitere 6 €/h Unterhalt und
   assert.ok(upgradeExpress(state));
   assert.equal(state.express, 2);
   assert.deepEqual(loadGame(JSON.stringify(state)), state);
+});
+
+test('Das Endziel verlangt einen dichten Turm und Spielstände mit vier Zielen laden weiter', () => {
+  const last = GOALS.at(-1);
+  assert.equal(GOALS.length, 5);
+  assert.ok(last.floors === MAX_FLOORS && last.population > GOALS.at(-2).population && last.reward > GOALS.at(-2).reward);
+  const old = newGame();
+  old.milestone = 4;
+  assert.equal(loadGame(JSON.stringify(old)).milestone, 4);
+  old.milestone = GOALS.length;
+  assert.equal(loadGame(JSON.stringify(old)).milestone, GOALS.length);
+  old.milestone = GOALS.length + 1;
+  assert.deepEqual(loadGame(JSON.stringify(old)), newGame());
 });
