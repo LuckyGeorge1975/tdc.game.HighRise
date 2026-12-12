@@ -1,13 +1,15 @@
 import { drawIcons } from './icons.js';
 import { residentProfiles } from './resident-profiles.js';
+import { SimulationClock } from './simulation-clock.js';
+import { TrafficPresentation } from './traffic-presentation.js';
 import {
   COLUMNS, SHAFT, MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
   upgradeLift, upgradeExpress, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
-  unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent,
+  unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
 } from './simulation.js';
 import {
-  TICKS_PER_HOUR, TICKS_PER_MINUTE, MAX_CATCH_UP_TICKS, elapsedTrafficTicks, createTraffic, restoreTraffic,
+  TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes,
   syncPopulation, setCars, liveStats, inService, queueOnFloor, venueVisits,
   tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
@@ -39,8 +41,6 @@ const roomButtons = new Map();
 const speedButtons = document.querySelectorAll('[data-speed]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const MAX_VISUAL_FRAME_MS = 50;
-const MAX_TICKS_PER_FRAME = 24;
-const CAR_MS_PER_FLOOR = 210;
 const WALK_MS_PER_CELL = 120;
 const WALK_FRAME_MS = 140;
 let state = newGame();
@@ -55,9 +55,10 @@ let preview = [];
 let traffic;
 let savedTrafficTick;
 let liftCars = [];
-let displayedCarFloors = [];
 let landings = [];
-let carry = 0;
+let clock;
+const presentation = new TrafficPresentation();
+let catchUpRemaining = 0;
 let lastFrame = null;
 let hiddenSince = null;
 const peopleLayer = document.createElement('div');
@@ -69,8 +70,9 @@ function startTraffic() {
   traffic = restoreTraffic(state, state.traffic) ??
     createTraffic(state, { seed: state.hour + 1, minute: state.hour * 60, cars: state.lift, express: state.express, strikes: state.strikes });
   delete state.traffic;
-  displayedCarFloors = [];
-  carry = 0;
+  clock = new SimulationClock();
+  resetPresentation();
+  catchUpRemaining = 0;
   lastFrame = null;
   hiddenSince = null;
 }
@@ -219,14 +221,14 @@ function updateHud() {
   for (const button of speedButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === state.speed));
 
   const goal = GOALS[state.milestone];
-  byId('goal-title').textContent = goal?.title ?? 'Alle Stadtziele erreicht';
+  byId('goal-title').textContent = goal?.title ?? 'Der Gipfel ist erreicht';
   byId('goal-steps').innerHTML = goal ? [
     ['Stockwerke', state.floors.length, goal.floors, ''],
     ['Belegung', people, goal.population, ''],
     ['Zufriedenheit', state.satisfaction, goal.satisfaction, ' %'],
   ].map(([label, current, target, suffix]) =>
     `<div class="goal-step"><div><span>${label}</span><b>${current}${suffix} / ${target}${suffix}</b></div><progress aria-label="${label}" max="${target}" value="${Math.min(current, target)}"></progress></div>`).join('') :
-    '<p>Du kannst den Turm weiter ausbauen.</p>';
+    '<p>Alle Stadtziele erfüllt. Du kannst deinen Turm weiter ausbauen.</p>';
   byId('goal-reward').textContent = goal ? `+ ${money(goal.reward)} Bauprämie` : '';
   byId('goal-reward').hidden = !goal;
   const missingFloors = goal ? Math.max(0, goal.floors - state.floors.length) : 0;
@@ -237,6 +239,13 @@ function updateHud() {
   if (goal && state.satisfaction < goal.satisfaction) missing.push(`${goal.satisfaction} % Zufriedenheit`);
   byId('goal-next').textContent = missing.length ? `Noch nötig: ${missing.join(' · ')}` : goal ?
     (state.speed ? 'Die Prämie kommt zur nächsten Spielstunde.' : 'Setze das Spiel fort, um die Prämie zu erhalten.') : '';
+
+  const event = dayEvent(state);
+  byId('day-event').hidden = !event;
+  if (event) {
+    byId('day-event-title').textContent = event.title;
+    byId('day-event-effect').textContent = event.text;
+  }
 
   byId('history').replaceChildren(...state.history.map(event => {
     const entry = document.createElement('li');
@@ -299,7 +308,7 @@ function drawTower() {
   markBuildStarts();
   ensureCars();
   landings = rows.toReversed().map(row => grid.clientHeight - row.offsetTop - row.clientHeight);
-  renderTraffic(carry % 1);
+  renderTraffic();
   if (trafficFloor.options.length !== rows.length) {
     const previousFloor = Number(trafficFloor.value);
     trafficFloor.replaceChildren(...Array.from({ length: rows.length }, (_, floor) => new Option(floorLabel(floor), floor)));
@@ -362,8 +371,9 @@ function finishAction(result, success) {
   if (result) return false;
   syncPopulation(traffic, state);
   setCars(traffic, state.lift, state.express);
+  resetPresentation();
   ensureCars();
-  renderTraffic(carry % 1);
+  renderTraffic();
   updateTrafficInfo();
   updateTools();
   updateHud();
@@ -437,12 +447,27 @@ function updateRoomDetails() {
   byId('room-title').textContent = `${info.name} · ${floorLabel(floor)}`;
   byId('room-people').textContent = `${info.people} Pers.`;
   byId('room-rent').textContent = rentPerHour(info.income);
-  byId('room-forecast-row').hidden = !info.visitors;
-  byId('room-forecast').textContent = info.visitors ? rentPerHour(info.income * venueDemand(state)) : '';
+  const factor = dayEvent(state)?.factor[room.type] ?? 1;
+  byId('room-forecast-row').hidden = !info.visitors && factor === 1;
+  const measured = info.visitors ? liveStats(traffic).venueFill[venueKey(floor, room)] : undefined;
+  const fill = info.visitors ? measured ?? venueDemand(state) : 1;
+  byId('room-forecast').textContent = rentPerHour(info.income * factor * fill);
+  const sources = [];
+  if (info.visitors) sources.push(measured === undefined ? 'Nachfrageprognose' : 'Gemessene Besuche');
+  if (factor !== 1) sources.push('Tagesereignis');
+  byId('room-rent-source').textContent = sources.join(' · ');
   byId('room-visits-row').hidden = !info.visitors;
   if (info.visitors) {
     const visits = venueVisits(traffic, floor, room);
     byId('room-visits').textContent = `${visits.today} heute · ${visits.yesterday} gestern`;
+  }
+  byId('room-cinema-row').hidden = room.type !== 'cinema';
+  if (room.type === 'cinema') {
+    const day = Math.floor(traffic.tick / TICKS_PER_DAY);
+    const minute = (traffic.tick % TICKS_PER_DAY) / TICKS_PER_MINUTE;
+    const next = cinemaShowMinutes(day).find(show => show >= minute);
+    const starts = next ?? cinemaShowMinutes(day + 1)[0];
+    byId('room-cinema').textContent = `${next === undefined ? 'Morgen' : 'Heute'} · ${tickTimeLabel(starts * TICKS_PER_MINUTE)}`;
   }
   warning.textContent = `Aufzugsverkehr: ${strikes} von ${traffic.config.maxStrikes} Verwarnungen bis zum Auszug.`;
   warning.hidden = !strikes;
@@ -545,6 +570,7 @@ function handleTrafficEvents() {
   if (!rebuilt) return;
   const focusedCell = grid.contains(document.activeElement);
   syncPopulation(traffic, state);
+  resetPresentation();
   drawTower();
   if (focusedCell) getCell(focusCell.floor, focusCell.column)?.focus({ preventScroll: true });
   updateTools();
@@ -572,28 +598,13 @@ function surface(floor) {
   return bottom + ((landings[low + 1] ?? bottom) - bottom) * (floor - low);
 }
 
-function personPosition(p, alpha, queueIndex) {
-  if (p.state === 'waiting') return Math.max(0, SHAFT - 0.7 - 0.25 * queueIndex);
-  if (p.state === 'walking') {
-    const target = p.stage === 'toShaft' ? SHAFT : p.leg.x;
-    const remaining = Math.min(Math.abs(p.x - target), Math.max(0, p.timer - alpha) * traffic.config.cellsPerTick);
-    return target - Math.sign(target - p.x) * remaining;
-  }
-  if (p.floor === p.roomFloor && p.x === p.homeX) {
-    const { width, people } = ROOM_TYPES[p.kind];
-    return p.roomStart - .5 + width * (p.slot + .5) / people;
-  }
-  return p.x + (((p.id * 37) % 9) - 4) * 0.1;
-}
-
-function drawResident(person, view, alpha, elapsed, snap) {
+function drawResident(person, view, elapsed, snap) {
   const { element } = view;
   const waiting = person.state === 'waiting';
-  const queueIndex = waiting ? traffic.waiting[person.floor].indexOf(person.id) : 0;
-  const target = personPosition(person, alpha, queueIndex);
+  const target = person.x;
   const motion = view.motion?.floor === person.floor ? view.motion : {
     floor: person.floor,
-    x: person.state === 'walking' ? person.x : target,
+    x: person.state === 'walking' ? person.entryX : target,
     direction: 1,
     gait: (person.id % 4) * WALK_FRAME_MS,
   };
@@ -629,42 +640,35 @@ function ensureCars() {
   });
 }
 
-function renderTraffic(alpha, elapsed = 0, snapResidents = false) {
-  if (reducedMotion.matches) alpha = 0;
-  const maxCarTravel = elapsed * state.speed / CAR_MS_PER_FLOOR;      // Etagen je Frame für normale Kabinen
-  traffic.cars.forEach((car, index) => {
-    const target = car.floor + (car.phase === 'moving' ? car.dir * (car.step ?? 1) * alpha : 0);
-    const previous = displayedCarFloors[index] ?? target;
-    const delta = target - previous;
-    // Das Bewegungstempo der Anzeige beeinflusst die Verkehrssimulation nicht.
-    const travel = maxCarTravel * (car.express ? EXPRESS_EVERY : 1);
-    const displayed = reducedMotion.matches || Math.abs(delta) <= travel ? target :
-      previous + Math.sign(delta) * travel;
-    displayedCarFloors[index] = displayed;
-    liftCars[index].style.setProperty('--car-y', `${surface(displayed)}px`);
+function resetPresentation() {
+  presentation.reset(traffic, clock.time);
+  for (const view of dots.values()) view.motion = null;
+}
+
+function renderTraffic(elapsed = 0) {
+  const view = presentation.render(clock.time, elapsed, state.speed, reducedMotion.matches);
+  view.cars.forEach((car, index) => {
+    liftCars[index].style.setProperty('--car-y', `${surface(view.floors[index])}px`);
     liftCars[index].textContent = car.load.length || '';
-    liftCars[index].classList.toggle('service', inService(traffic, car));
+    liftCars[index].classList.toggle('service', car.service);
     liftCars[index].classList.toggle('express', Boolean(car.express));
   });
-  const alive = new Set();
-  for (const p of traffic.persons) {
-    alive.add(p.id);
-    let view = dots.get(p.id);
-    const visible = p.state !== 'away' && p.state !== 'riding';
-    if (!view && !visible) continue;
-    if (!view) {
+  const visible = new Set();
+  for (const person of view.persons) {
+    visible.add(person.id);
+    let dot = dots.get(person.id);
+    if (!dot) {
       const element = document.createElement('span');
       element.className = 'person-sprite';
-      element.style.setProperty('--avatar', ((Math.imul(p.id, 0x9E3779B1) >>> 0) % residentProfiles.length));
-      view = { element, motion: null };
-      dots.set(p.id, view);
+      element.dataset.person = person.id;
+      element.style.setProperty('--avatar', ((Math.imul(person.id, 0x9E3779B1) >>> 0) % residentProfiles.length));
+      dot = { element, motion: null };
+      dots.set(person.id, dot);
       peopleLayer.append(element);
     }
-    view.element.hidden = !visible;
-    if (visible) drawResident(p, view, alpha, elapsed, snapResidents || reducedMotion.matches);
-    else view.motion = null;
+    drawResident(person, dot, elapsed, view.snap || reducedMotion.matches);
   }
-  for (const [id, view] of dots) if (!alive.has(id)) { view.element.remove(); dots.delete(id); }
+  for (const [id, dot] of dots) if (!visible.has(id)) { dot.element.remove(); dots.delete(id); }
 }
 
 let trafficInfoFrame = 0;
@@ -688,6 +692,7 @@ function updateTrafficInfo() {
   if (serviceStatus.textContent !== serviceMessage) serviceStatus.textContent = serviceMessage;
   serviceStatus.hidden = !service.length;
   byId('give-ups').textContent = `${info.giveUps} Pers.`;
+  byId('stairs').textContent = numbers.format(info.stairs);
   const atRisk = Object.keys(traffic.strikes).length;
   const hasVenues = state.floors.some(floor => floor.some(room => ROOM_TYPES[room.type].visitors));
   byId('venue-demand').textContent = hasVenues ? `${Math.round(venueDemand(state) * 100)} %` : '–';
@@ -711,19 +716,16 @@ function updateFloorTraffic() {
 floorTraffic.addEventListener('toggle', updateFloorTraffic);
 trafficFloor.addEventListener('change', updateFloorTraffic);
 
-function advanceElapsed(elapsed, speed, maxTicks, budget = Infinity) {
-  carry += elapsedTrafficTicks(elapsed, speed, maxTicks);
-  const ticks = Math.min(Math.floor(carry), budget);
-  carry -= ticks;
-  for (let i = 0; i < ticks; i++) advanceClock();
+function accrueFrame(now) {
+  const elapsed = Math.max(0, now - (lastFrame ?? now));
+  lastFrame = Math.max(now, lastFrame ?? now);
+  if (state.speed) clock.add(elapsed, state.speed);
+  return elapsed;
 }
 
 function suspendClock() {
   if (hiddenSince !== null) return;
-  const now = performance.now();
-  if (lastFrame !== null && state.speed) {
-    advanceElapsed(now - lastFrame, state.speed, Infinity, MAX_TICKS_PER_FRAME);
-  }
+  accrueFrame(performance.now());
   hiddenSince = { time: Date.now(), speed: state.speed };
   lastFrame = null;
   saveTrafficProgress();
@@ -732,26 +734,33 @@ function suspendClock() {
 function resumeClock() {
   if (document.hidden || hiddenSince === null) return;
   const { time, speed } = hiddenSince;
-  const now = performance.now();
   hiddenSince = null;
-  lastFrame = now;
+  lastFrame = performance.now();
   if (!speed || !state.speed) return;
-  advanceElapsed(Date.now() - time, speed, MAX_CATCH_UP_TICKS, MAX_CATCH_UP_TICKS);
-  displayedCarFloors = [];
-  for (const view of dots.values()) view.motion = null;
-  renderTraffic(carry % 1, 0, true);
-  updateTrafficInfo();
-  saveTrafficProgress();
+  clock.add(Date.now() - time, speed, { hidden: true });
+  catchUpRemaining = clock.pending;
+  if (!catchUpRemaining) resetPresentation();
 }
 
 function frame(now) {
   if (hiddenSince === null && !document.hidden) {
-    const elapsed = now - (lastFrame ?? now);
-    lastFrame = now;
+    const elapsed = accrueFrame(now);
     if (state.speed) {
-      // Ganze Ticks bleiben nach einem langsamen Frame zur geordneten Abarbeitung liegen.
-      advanceElapsed(elapsed, state.speed, Infinity, MAX_TICKS_PER_FRAME);
-      renderTraffic(carry % 1, Math.min(elapsed, MAX_VISUAL_FRAME_MS));
+      let lastTickAt = null;
+      clock.drain(at => {
+        advanceClock();
+        if (catchUpRemaining) {
+          if (!--catchUpRemaining) {
+            resetPresentation();
+            saveTrafficProgress();
+          }
+        } else {
+          presentation.record(traffic, at);
+          lastTickAt = at;
+        }
+      });
+      if (lastTickAt !== null) presentation.record(traffic, lastTickAt, true);
+      if (!catchUpRemaining) renderTraffic(Math.min(elapsed, MAX_VISUAL_FRAME_MS));
       if (++trafficInfoFrame % 6 === 0) updateTrafficInfo();
     }
   }
@@ -766,6 +775,7 @@ window.addEventListener('pageshow', resumeClock);
 
 for (const button of speedButtons) {
   button.addEventListener('click', () => {
+    if (hiddenSince === null) accrueFrame(performance.now());
     state.speed = Number(button.dataset.speed);
     updateHud();
     updateTrafficInfo();

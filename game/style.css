@@ -267,6 +267,12 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   gap: 7px 18px; padding: 11px 14px; margin-bottom: 14px;
 }
 .goal h3 { margin: 4px 0 0; font-size: 15px; letter-spacing: -.02em; }
+.day-event:not([hidden]) {
+  display: flex; flex-wrap: wrap; gap: 5px 12px; align-items: baseline;
+  margin-bottom: 12px; padding: 8px 13px; border-left: 3px solid var(--accent);
+  color: var(--muted); font-size: 12px;
+}
+.day-event strong { color: var(--text); }
 .goal-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
 .goal-steps p { color: var(--muted); font-size: 12px; }
 #goal-next { grid-column: 1 / -1; margin: 0; font-size: 11px; color: var(--blue); }
@@ -313,6 +319,7 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
 #room-details[hidden] { display: none; }
 #room-details div:not([hidden]) { display: flex; justify-content: space-between; gap: 10px; }
 #room-details dt { color: var(--muted); }
+#room-details dt small { display: block; font-size: 11px; }
 #room-details dd { margin: 0; font-weight: 650; text-align: right; }
 #room-warning { margin-bottom: 0; color: var(--danger); }
 .reset-button { padding: 7px 10px; border: 1px solid #915d53; border-radius: 6px; background: #392b31; color: var(--danger); }

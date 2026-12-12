@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { SimulationClock } from '../game/simulation-clock.js';
+import { TrafficPresentation } from '../game/traffic-presentation.js';
 import { newGame, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend, isExpressStop } from '../game/simulation.js';
 import {
   TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
@@ -23,6 +25,78 @@ const run = (traffic, ticks, check = false) => {
   }
 };
 const at = (hour, minute = 0) => Math.round((hour * 60 + minute) * TICKS_PER_MINUTE);
+
+test('Das Zeitbudget verschiebt Ticks in geordneter Folge einschließlich Tempowechsel', () => {
+  const clock = new SimulationClock();
+  clock.add(4200, 1);
+  clock.add(1400, 3);
+  const timestamps = [];
+  let cpu = 0;
+  assert.equal(clock.drain(time => timestamps.push(time), () => cpu++), 4);
+  assert.equal(clock.pending, 716);
+  assert.equal(clock.drain(time => timestamps.push(time), () => 0), 24);
+  while (clock.pending) clock.drain(time => timestamps.push(time), () => 0);
+  assert.equal(timestamps.length, 720);
+  assert.ok(timestamps.every((time, index) => !index || time > timestamps[index - 1]));
+  assert.ok(Math.abs(timestamps[359] - 4200) < .001);
+  assert.ok(Math.abs(timestamps[719] - 5600) < .001);
+  clock.add(60000, 3, { hidden: true });
+  assert.equal(clock.pending, MAX_CATCH_UP_TICKS);
+  assert.equal(clock.time, 5600);
+});
+
+test('Ein- und Ausstieg wechseln erst am sichtbaren Halt den Zustand der Figuren', () => {
+  const traffic = createTraffic(newGame());
+  const view = new TrafficPresentation();
+  const person = traffic.persons[0];
+  const car = traffic.cars[0];
+  Object.assign(person, { state: 'waiting', floor: 2, x: SHAFT });
+  traffic.waiting[2] = [person.id];
+  view.reset(traffic, 0);
+
+  traffic.tick++;
+  car.floor = 2;
+  car.load.push(person.id);
+  person.state = 'riding';
+  traffic.waiting[2] = [];
+  view.record(traffic, 10);
+  traffic.tick++;
+  car.floor = 1;
+  car.load.length = 0;
+  Object.assign(person, { state: 'walking', floor: 1, stage: 'final', timer: 2, leg: { floor: 1, x: 8 } });
+  view.record(traffic, 20);
+
+  const waiting = view.render(200, 50, 1);
+  assert.ok(waiting.floors[0] < 2);
+  assert.equal(waiting.persons.find(p => p.id === person.id).state, 'waiting');
+  let last;
+  for (let ms = 250; ms <= 1100; ms += 50) {
+    const frame = view.render(ms, 50, 1);
+    if (frame.cars[0].load.includes(person.id)) assert.ok(!frame.persons.some(p => p.id === person.id));
+    if (last && last.cars[0].load.length !== frame.cars[0].load.length) {
+      assert.equal(frame.floors[0], frame.cars[0].load.length ? 2 : 1);
+    }
+    last = frame;
+  }
+  assert.equal(last.persons.find(p => p.id === person.id).floor, 1);
+});
+
+test('Bei großem Rückstau springen Kabine und Fahrgast in denselben Zustand', () => {
+  const traffic = createTraffic(newGame());
+  const view = new TrafficPresentation();
+  const person = traffic.persons[0];
+  view.reset(traffic, 0);
+  traffic.tick++;
+  traffic.cars[0].floor = 2;
+  traffic.cars[0].load.push(person.id);
+  person.state = 'riding';
+  view.record(traffic, 10);
+  const frame = view.render(2000, 50, 1);
+  assert.equal(frame.snap, true);
+  assert.equal(frame.floors[0], 2);
+  assert.deepEqual(frame.cars[0].load, [person.id]);
+  assert.ok(!frame.persons.some(p => p.id === person.id));
+});
 
 test('Verstrichene Zeit berücksichtigt das Spieltempo und die Grenze des Nachlaufs', () => {
   assert.equal(elapsedTrafficTicks(4200, 1), TICKS_PER_HOUR);

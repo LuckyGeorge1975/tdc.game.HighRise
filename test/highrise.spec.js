@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ROOM_TYPES, buildRoom, newGame } from '../game/simulation.js';
+import { ROOM_TYPES, GOALS, buildRoom, dayEvent, newGame } from '../game/simulation.js';
 import { createTraffic, tick, TICKS_PER_HOUR, TICKS_PER_MINUTE } from '../game/traffic.js';
 
 test('Figurengalerie zeigt dreißig Profile und respektiert reduzierte Bewegung', async ({ page }) => {
@@ -37,7 +37,7 @@ test('Sichtbare Schritte laufen weiter, wenn der simulierte Weg schon beendet is
   const start = await left();
   const speed = label => page.getByRole('button', { name: label, exact: true }).evaluate(button => button.click());
   await speed('Normales Tempo');
-  await page.clock.runFor(190);
+  await page.clock.runFor(370);
   await expect(resident).toHaveAttribute('data-state', 'idle');
   const middle = await left();
   expect(middle - start).toBeGreaterThan(8);
@@ -303,7 +303,7 @@ test('Eine Kabine bleibt im normalen Tempo sichtbar zwischen den Etagen und häl
   const y = () => car.evaluate(el => parseFloat(el.style.getPropertyValue('--car-y')));
   const lower = await y();
   await page.getByRole('button', { name: 'Normales Tempo', exact: true }).evaluate(button => button.click());
-  await page.clock.runFor(64);
+  await page.clock.runFor(244);
   const between = await y();
   expect(between - lower).toBeGreaterThan(8);
   expect(between - lower).toBeLessThan(35);
@@ -358,25 +358,51 @@ test('Der Tab holt die Zeit einmalig nach und respektiert die Spielpause', async
   await page.clock.runFor(1400);
   expect((await savedGame()).traffic.tick).toBe(initial.traffic.tick);
   await switchTab(false);
+  expect((await savedGame()).traffic.tick).toBe(initial.traffic.tick);
+  await page.clock.runFor(300);
   const afterShortBreak = await savedGame();
   expect(afterShortBreak.traffic.tick - initial.traffic.tick).toBe(TICKS_PER_HOUR);
   await expect(page.locator('#clock')).toHaveText('22:00');
 
   await switchTab(true);
+  const beforeLongBreak = await savedGame();
   await page.clock.fastForward(60000);
   await switchTab(false);
+  await page.clock.runFor(900);
   const afterLongBreak = await savedGame();
-  expect(afterLongBreak.traffic.tick - afterShortBreak.traffic.tick).toBe(3 * TICKS_PER_HOUR);
-  expect(afterLongBreak.cash).toBeGreaterThan(afterShortBreak.cash);
+  expect(afterLongBreak.traffic.tick - beforeLongBreak.traffic.tick).toBe(3 * TICKS_PER_HOUR);
+  expect(afterLongBreak.cash).toBeGreaterThan(beforeLongBreak.cash);
   await expect(page.locator('#day')).toHaveText('Tag 2');
   await expect(page.locator('#clock')).toHaveText('01:00');
 
   await page.getByRole('button', { name: 'Pause', exact: true }).evaluate(button => button.click());
   await switchTab(true);
+  const paused = await savedGame();
   await page.clock.fastForward(60000);
   await switchTab(false);
-  expect((await savedGame()).traffic.tick).toBe(afterLongBreak.traffic.tick);
+  expect((await savedGame()).traffic.tick).toBe(paused.traffic.tick);
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Tagesereignis, Treppenwege, Kino und Endziel sind im Spiel erkennbar', async ({ page }) => {
+  const game = { ...newGame(), milestone: GOALS.length, speed: 0 };
+  expect(buildRoom(game, 'cinema', 2, 0)).toBe('');
+  const day = Array.from({ length: 60 }, (_, day) => day).find(day => dayEvent(game, day));
+  game.hour = day * 24 + 22;
+  const traffic = createTraffic(game, { minute: game.hour * 60 });
+  traffic.day.stairs = 4;
+  await page.addInitScript(saved => {
+    localStorage.setItem('highrise.save.v1', saved);
+  }, JSON.stringify({ ...game, traffic }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./');
+  await expect(page.locator('#goal-title')).toHaveText('Der Gipfel ist erreicht');
+  await expect(page.locator('#day-event-title')).toHaveText(dayEvent(game).title);
+  await expect(page.locator('#day-event-effect')).toHaveText(dayEvent(game).text);
+  await expect(page.locator('#stairs')).toHaveText('4');
+  await page.getByRole('button', { name: 'Etage 2, Feld 1, Kino', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Kino · Etage 2' })).toBeVisible();
+  await expect(page.locator('#room-cinema')).toHaveText(/Morgen · (13:00|18:30)/);
 });
 
 test('Der Schnellaufzug lässt sich zweimal bauen, danach ist der Schacht voll', async ({ page }) => {
