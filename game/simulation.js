@@ -256,6 +256,20 @@ export function dayEvent(state, day = Math.floor(state.hour / 24)) {
   return Object.keys(event.factor).some(type => types.has(type)) ? event : null;
 }
 
+// VIP-Besuch: An etwa jedem zwölften Tag (ab Tag 5) kündigt sich ein Prominenter an, sobald der Turm mindestens 2 Sterne hat und
+// ein Hotel oder Penthouse besitzt. Bei Zufriedenheit >= VIP_MIN_SATISFACTION zahlt er (und sein Gefolge) einen Bonus je
+// Luxuszimmer, sonst gibt es schlechte Presse (Zufriedenheit -3).
+export const VIP_MIN_STARS = 2;
+export const VIP_MIN_SATISFACTION = 75;
+export const VIP_BONUS_PER_ROOM = { hotel: 500, penthouse: 1200 };
+export const VIP_MAX_BONUS = 12000;
+export function vipVisit(state, day = Math.floor(state.hour / 24)) {
+  if (state.dayEvents === false || day < 5 || dayHash(day * 17 + 3) % 100 >= 8 || starRating(state) < VIP_MIN_STARS) return null;
+  const bonus = Math.min(VIP_MAX_BONUS, state.floors.flat().reduce((sum, room) => sum + (VIP_BONUS_PER_ROOM[room.type] ?? 0), 0));
+  if (!bonus) return null;
+  return state.satisfaction >= VIP_MIN_SATISFACTION ? { success: true, bonus } : { success: false, bonus: 0 };
+}
+
 // Einbrüche: An etwa jedem zehnten Tag (ab Tag 4) versucht jemand, in Läden, Lokale, Hotels und Büros einzubrechen. Eine
 // Sicherheitszentrale deckt `SECURITY_FLOORS` Etagen ab; ohne ausreichende Abdeckung geht Geld verloren.
 export const SECURITY_FLOORS = 6;
@@ -342,6 +356,15 @@ export function advanceHour(state, live, options = {}) {
     appendEvent(state, `Tag ${Math.floor(state.hour / 24) + 1} beginnt.`);
     const event = dayEvent(state);
     if (event) appendEvent(state, `${event.title}: ${event.text}`);
+    const vip = vipVisit(state);
+    if (vip?.success) {
+      const bonus = Math.round(vip.bonus * multiplier);
+      state.cash += bonus;
+      appendEvent(state, `VIP-Besuch: Ein Prominenter übernachtet im Turm und lässt ${bonus.toLocaleString('de-DE')} € da.`);
+    } else if (vip) {
+      state.satisfaction = Math.max(0, state.satisfaction - 3);
+      appendEvent(state, `VIP-Besuch: Der Promi war unzufrieden, schlechte Presse (ab ${VIP_MIN_SATISFACTION} % Zufriedenheit zahlt er).`);
+    }
     const theft = burglary(state);
     if (theft?.prevented) appendEvent(state, 'Einbruchsversuch: Der Sicherheitsdienst hat die Täter gestellt.');
     else if (theft) {
