@@ -781,3 +781,21 @@ test('Tiefgarage: nur im Untergeschoss, steigert Büro-, Hotel- und Penthausmiet
   bad.floors[1].push({ type: 'parking', start: 3 });
   assert.deepEqual(loadGame(JSON.stringify(bad)), emptyGame());
 });
+
+test('Tagesbilanz: Veränderung der Kasse seit dem letzten Mitternachtsstand', () => {
+  const state = newGame();
+  state.dayEvents = false;
+  state.hour = 23;
+  advanceHour(state);                          // 0 Uhr: erster Stand, noch keine Bilanz
+  assert.ok(!state.history.some(event => event.message.startsWith('Tagesbilanz')));
+  assert.equal(state.dayStartCash, state.cash);
+  const start = state.dayStartCash;
+  for (let i = 0; i < 23; i++) advanceHour(state);
+  state.cash += 1234;                          // zusätzliche Einnahme am Tag
+  advanceHour(state);
+  assert.equal(state.lastDayNet, state.cash - start);
+  assert.match(state.history.find(event => event.message.startsWith('Tagesbilanz')).message, /^Tagesbilanz: [+−]/);
+  const loaded = loadGame(JSON.stringify(state));
+  assert.equal(loaded.dayStartCash, state.dayStartCash);
+  assert.equal(loadGame(JSON.stringify({ ...state, dayStartCash: 'x', lastDayNet: 1.5 })).dayStartCash, undefined);
+});

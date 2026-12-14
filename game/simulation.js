@@ -469,6 +469,12 @@ export function advanceHour(state, live, options = {}) {
   sellCondos(state, live?.reliability ?? 1, multiplier);
   if (clock === 0) {
     const day = Math.floor(state.hour / 24);
+    if (state.dayStartCash !== undefined) {
+      const delta = state.cash - state.dayStartCash;
+      state.lastDayNet = delta;
+      appendEvent(state, `Tagesbilanz: ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toLocaleString('de-DE')} € gegenüber gestern.`);
+    }
+    state.dayStartCash = state.cash;
     appendEvent(state, `Tag ${day + 1} beginnt.`);
     const event = dayEvent(state);
     if (event) appendEvent(state, `${event.title}: ${event.text}`);
@@ -552,6 +558,7 @@ export function loadGame(raw) {
     saved.express ??= 0;
     saved.dayEvents ??= true;
     saved.condoSales ??= 0;
+    for (const key of ['dayStartCash', 'lastDayNet']) if (!Number.isSafeInteger(saved[key])) delete saved[key];
     saved.stars = Number.isInteger(saved.stars) && saved.stars >= 0 && saved.stars <= STAR_LEVELS.length ? saved.stars : 0;
     const blaze = saved.lastFire;
     if (!blaze || !Number.isSafeInteger(blaze.day) || blaze.day < 0 || blaze.day > Math.floor(saved.hour / 24) ||
