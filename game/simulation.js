@@ -263,7 +263,7 @@ export function shaftProblem(state, column) {
 export function moveShaft(state, column) {
   const problem = shaftProblem(state, column);
   if (problem) return problem;
-  state.cash -= SHAFT_MOVE_COST;
+  recordConstruction(state, -SHAFT_MOVE_COST);
   state.shaft = column;
   appendEvent(state, 'Der Aufzugsschacht wurde versetzt.');
   return '';

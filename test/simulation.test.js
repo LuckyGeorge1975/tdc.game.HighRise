@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
+  COLUMNS, FLOOR_COST, SHAFT_MOVE_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
   upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
@@ -861,11 +861,12 @@ test('Finanzstatistik trennt Betrieb, Bau und Finanzierung und behält sieben vo
   assert.equal(buildRoom(state, 'office', 3, 0), '');
   assert.equal(demolishRoom(state, 3, 0), '');
   assert.equal(undoDemolition(state), '');
+  assert.equal(moveShaft(state, 4), '');
   state = loadGame(JSON.stringify(state));
   for (let h = 0; h < 24; h++) advanceHour(state);
   const first = state.financeStats.history[0];
   assert.equal(first.day, 1);
-  assert.equal(first.construction, -FLOOR_COST - ROOM_TYPES.office.cost);
+  assert.equal(first.construction, -FLOOR_COST - ROOM_TYPES.office.cost - SHAFT_MOVE_COST);
   assert.equal(first.cashChange - first.construction - first.operating, LOAN_AMOUNT - AD_COST);
   assert.equal(state.cash - openingCash, first.cashChange - LOAN_INSTALLMENT);
   for (let h = 0; h < 24; h++) advanceHour(state);
