@@ -190,22 +190,30 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   position: absolute; z-index: -1; inset: auto 0 0; height: 240px;
   background: var(--art-skyline) center bottom / max(100%, 840px) auto no-repeat;
 }
-.tower { position: relative; width: min(100%, 820px); }
-.rooftop { display: flex; justify-content: center; align-items: end; position: relative; height: 43px; border-bottom: 5px solid #8a9baa; }
+.tower {
+  --tower-edge: 3px;
+  --tower-columns: repeat(var(--columns, 12), minmax(0, 1fr));
+  position: relative; width: min(100%, 820px);
+}
+.rooftop {
+  display: grid; grid-template-columns: var(--tower-columns); justify-items: center; align-items: end;
+  border-inline: var(--tower-edge) solid transparent; border-bottom: 5px solid #8a9baa;
+}
 .roof-fixture {
-  position: absolute; bottom: 0; left: 8%; width: 54px; height: 38px;
+  grid-column: var(--shaft-column); grid-row: 2; width: min(54px, 160%); height: 38px;
   background: var(--art-roof) center bottom / contain no-repeat;
   pointer-events: none;
 }
 .roof-build {
+  grid-column: 1 / -1; grid-row: 1;
   margin-bottom: 5px; padding: 4px 9px; border: 1px dashed #d1b894; border-radius: 4px;
   text-transform: uppercase; letter-spacing: .05em; font: 700 10px ui-monospace, monospace;
   color: #ffe1be; background: #2c3849;
 }
 .roof-build:hover { background: #634832; }
-.tower-grid { position: relative; border-inline: 3px solid #74879a; box-shadow: 0 10px 29px #0e192c96; }
+.tower-grid { position: relative; border-inline: var(--tower-edge) solid #74879a; box-shadow: 0 10px 29px #0e192c96; }
 .floor {
-  position: relative; display: grid; grid-template-columns: repeat(var(--columns, 12), minmax(0, 1fr)); grid-template-rows: 1fr; height: 61px;
+  position: relative; display: grid; grid-template-columns: var(--tower-columns); grid-template-rows: 1fr; height: 61px;
   border-bottom: 4px solid var(--art-floor-edge); background: var(--art-floor-wall);
 }
 .floor.ground-floor { height: 70px; border-bottom-color: #a09283; }
@@ -241,7 +249,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   font: 700 9px ui-monospace, monospace; text-transform: uppercase;
 }
 .shaft {
-  z-index: 1; border-inline: 2px solid #7790a3;
+  grid-column: var(--shaft-column); z-index: 1; border-inline: 2px solid #7790a3;
   background: #273b49 var(--art-shaft) center / 100% 100% no-repeat;
 }
 .lift-car {
