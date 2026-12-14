@@ -1,4 +1,5 @@
 import { STATISTICS_DAYS } from './statistics.js';
+import { initRoomStatistics } from './room-statistics-ui.js';
 
 const byId = id => document.getElementById(id);
 const money = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0, signDisplay: 'exceptZero' });
@@ -57,20 +58,32 @@ function updateChart(chart, days, valueOf, format, selected, currentDay) {
   chart.hidden = !days.length;
 }
 
-export function initStatistics({ getData, jumpToBottleneck }) {
+export function initStatistics({ getData, getRooms, jumpToBottleneck, jumpToRoom }) {
   const dialog = byId('statistics-dialog');
   const financeSwitch = byId('statistics-finance');
   const trafficSwitch = byId('statistics-traffic');
+  const roomsSwitch = byId('statistics-rooms');
   const financeChart = byId('finance-chart');
   const trafficChart = byId('traffic-chart');
   const todayButton = byId('traffic-today');
   const bottleneck = byId('statistics-bottleneck');
+  const rooms = initRoomStatistics({
+    getRooms,
+    jumpToRoom(row, mode, period) {
+      if (dialog.open) dialog.close();
+      jumpToRoom(row, mode, period);
+    },
+  });
   let financeDay = null;
   let trafficDay = null;
   let active = 'finance';
   let peak = null;
 
   function render() {
+    if (active === 'rooms') {
+      rooms.render();
+      return;
+    }
     const { day, finance, yesterdayChange, operating, traffic, today, floorName, ticksPerMinute } = getData();
     if (active === 'finance') {
       const selected = finance.find(entry => entry.day === financeDay) ?? finance.at(-1);
@@ -110,7 +123,7 @@ export function initStatistics({ getData, jumpToBottleneck }) {
 
   function switchTo(section) {
     active = section;
-    for (const button of [financeSwitch, trafficSwitch]) {
+    for (const button of [financeSwitch, trafficSwitch, roomsSwitch]) {
       const selected = button.id === `statistics-${active}`;
       button.setAttribute('aria-pressed', String(selected));
       byId(button.getAttribute('aria-controls')).hidden = !selected;
@@ -120,6 +133,7 @@ export function initStatistics({ getData, jumpToBottleneck }) {
 
   financeSwitch.addEventListener('click', () => switchTo('finance'));
   trafficSwitch.addEventListener('click', () => switchTo('traffic'));
+  roomsSwitch.addEventListener('click', () => switchTo('rooms'));
   financeChart.addEventListener('click', event => {
     const point = event.target.closest('button');
     if (!point) return;

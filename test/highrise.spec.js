@@ -801,7 +801,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     await openMobileBuild(page, 'Ausbau');
     await page.locator('#demolish').tap();
     await mode.selectOption({ label: 'Besuche' });
-    await expect(page.getByLabel('Zeitraum')).toHaveValue('yesterday');
+    await expect(page.getByLabel('Zeitraum', { exact: true })).toHaveValue('yesterday');
     await expect(value('cafe')).toHaveText('18');
     await expect(room('cafe')).toHaveAttribute('data-heat', 'high');
     await expect(value('shop')).toHaveText('0');
@@ -812,7 +812,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     await expect(page.locator('#room-heatmap-label')).toContainText('Richtwert 16/Tag');
     await close();
     await expect(room('cafe')).toBeVisible();
-    await page.getByLabel('Zeitraum').selectOption({ label: 'Heute' });
+    await page.getByLabel('Zeitraum', { exact: true }).selectOption({ label: 'Heute' });
     await expect(value('cafe')).toHaveText('0');
 
     await mode.selectOption({ label: 'Ertrag' });
@@ -1126,5 +1126,76 @@ test('Mobiles Stadtziel zeigt neue Räume und Risiken und wartet auf Bestätigun
     await expect(page.locator('#clock')).not.toHaveText(stoppedAt);
     await page.reload();
     await expect(goal).toBeHidden();
+  } finally { await page.close(); }
+});
+
+test('Mobile Raumstatistik vergleicht Baufelder und Besuche und öffnet die passende Heatmap', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  try {
+    const saved = {
+      ...emptyGame(), milestone: 4, hour: 51, speed: 0, satisfaction: 80, dayEvents: false, west: 4, east: 4,
+      floors: [[], ...Array.from({ length: 14 }, () => [{ type: 'office', start: 0 }])],
+      basements: [[{ type: 'shop', start: -4 }, { type: 'restaurant', start: 6 }]],
+    };
+    saved.floors[13].push({ type: 'cafe', start: 14 });
+    const traffic = createTraffic(saved, { minute: saved.hour * 60 });
+    traffic.lastDay = { ...traffic.day, visits: { '13:14.5': 18 } };
+    traffic.day.visits = { '13:14.5': 9 };
+    Object.assign(traffic.visitStarted, { '13:14.5': 0, '-1:-3.5': 0 });
+    traffic.visitAvg['13:14.5'] = 18;
+    await page.addInitScript(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), { ...saved, traffic });
+    await page.goto('./');
+
+    const info = page.getByRole('dialog', { name: 'Turminfo' });
+    const list = info.getByRole('list', { name: 'Räume im Vergleich' });
+    const row = name => list.getByRole('button', { name });
+    const cafe = page.locator('#tower-level-13 .room.cafe');
+    const heatmap = page.getByLabel('Ansicht', { exact: true });
+    const openRooms = async () => {
+      await page.locator('#info-open').tap();
+      await info.getByRole('tab', { name: 'Statistik' }).tap();
+      await info.getByRole('button', { name: 'Räume', exact: true }).tap();
+    };
+    const checkFits = async () => {
+      expect(await info.locator('.workspace-sheet-content').evaluate(node => ({
+        height: node.scrollHeight - node.clientHeight, width: node.scrollWidth - node.clientWidth,
+        pageHeight: document.documentElement.scrollHeight,
+      }))).toEqual({ height: 0, width: 0, pageHeight: 915 });
+    };
+
+    await openRooms();
+    await expect(list.getByRole('button')).toHaveCount(5);
+    await expect(row(/^Café /)).toContainText('+21,4 €/h');
+    await expect(row(/^Büro /).first()).toContainText('+11,4 €/h');
+    await checkFits();
+    await info.getByRole('button', { name: 'Weiter', exact: true }).tap();
+    await expect(info.locator('#room-statistic-page')).toContainText('2 /');
+    await info.getByRole('button', { name: 'Zurück', exact: true }).tap();
+    await expect(cafe).not.toBeInViewport();
+    await row(/^Café /).tap();
+    await expect(info).toBeHidden();
+    await expect(heatmap).toHaveValue('income-per-cell');
+    await expect(cafe.locator('.heatmap-value')).toHaveText('+21,4');
+    await expect(cafe).toHaveClass(/statistic-target/);
+    await expect(cafe).toBeInViewport({ ratio: .95 });
+    await expect(page.getByRole('button', { name: 'Etage 13, Feld 19, Café' })).toBeFocused();
+
+    await openRooms();
+    await info.getByLabel('Kennzahl', { exact: true }).selectOption('visits');
+    await expect(list.getByRole('button')).toHaveCount(3);
+    await expect(list.getByRole('button').first()).toContainText('Café');
+    await expect(row(/^Café /)).toContainText('18 / 16');
+    await expect(row(/^Café /)).toContainText(/113\s*%/);
+    await expect(row(/^Laden /)).toContainText('0 / 12');
+    await expect(row(/^Restaurant /)).toContainText('Keine Messung · Richtwert 24');
+    await checkFits();
+    await info.getByLabel('Besuchszeitraum').selectOption('today');
+    await expect(row(/^Café /)).toContainText('9 / 16');
+    await row(/^Café /).tap();
+    await expect(info).toBeHidden();
+    await expect(heatmap).toHaveValue('visits');
+    await expect(page.getByLabel('Zeitraum', { exact: true })).toHaveValue('today');
+    await expect(cafe.locator('.heatmap-value')).toHaveText('9');
+    await expect(cafe).toBeInViewport({ ratio: .95 });
   } finally { await page.close(); }
 });

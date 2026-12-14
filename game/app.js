@@ -1,6 +1,7 @@
 import { initMobileWorkspace } from './mobile-workspace.js';
 import { initGoalDialog } from './goal-dialog.js';
 import { initStatistics } from './statistics-ui.js';
+import { compareRooms } from './room-statistics.js';
 import { trafficDayStats } from './statistics.js';
 import { drawIcons } from './icons.js';
 import { activateGraphics } from './graphics.js';
@@ -145,6 +146,31 @@ const statistics = initStatistics({
       today: trafficDayStats(day, traffic.day, traffic.statistics.peak),
       floorName: floorLabel, ticksPerMinute: TICKS_PER_MINUTE,
     };
+  },
+  getRooms(mode, period) {
+    const left = leftColumn(state);
+    return compareRooms(mode, period, state, traffic).map(entry => ({
+      ...entry,
+      name: ROOM_TYPES[entry.room.type].name,
+      location: `${floorLabel(entry.floor)} · Feld ${entry.room.start - left + 1}`,
+    }));
+  },
+  jumpToRoom({ floor, room, name, location }, mode, period) {
+    const visual = roomVisuals.get(heatmapRoomKey(floor, room));
+    if (!visual) return;
+    workspace.closeInfo();
+    heatmapMode.value = mode;
+    if (mode === 'visits') heatmapPeriod.value = period;
+    refreshHeatmapControls();
+    jumpToFloor(floor);
+    const bounds = visual.getBoundingClientRect();
+    const view = viewport.getBoundingClientRect();
+    viewport.scrollLeft += bounds.left - view.left + (bounds.width - view.width) / 2;
+    viewport.scrollIntoView({ block: 'nearest' });
+    visual.classList.add('statistic-target');
+    setFocus(floor, room.start, { focus: false });
+    getCell(floor, room.start)?.focus({ preventScroll: true });
+    announce(`${name} · ${location}`);
   },
   jumpToBottleneck(floor) {
     workspace.closeInfo();
@@ -389,7 +415,7 @@ function updateHud() {
     byId('day-event-effect').textContent = event.text;
   }
 
-  if (heatmapMode.value === 'income') refreshHeatmap();
+  if (heatmapMode.value === 'income' || heatmapMode.value === 'income-per-cell') refreshHeatmap();
 
   byId('history').replaceChildren(...state.history.map(event => {
     const entry = document.createElement('li');
@@ -728,6 +754,7 @@ function refreshHeatmap() {
 
 function refreshHeatmapControls() {
   const mode = heatmapMode.value;
+  grid.querySelector('.statistic-target')?.classList.remove('statistic-target');
   const legend = byId('heatmap-legend');
   const note = byId('heatmap-note');
   legend.hidden = note.hidden = byId('heatmap-bar').hidden = mode === 'normal';

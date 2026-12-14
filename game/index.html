@@ -81,6 +81,7 @@
             <select id="heatmap-mode">
               <option value="normal">Normal</option>
               <option value="income">Ertrag</option>
+              <option value="income-per-cell">Ertrag je Baufeld</option>
               <option value="visits">Besuche</option>
               <option value="presence">Anwesenheit</option>
             </select>
@@ -251,6 +252,7 @@
       <div class="statistics-switch" role="group" aria-label="Statistikbereich">
         <button type="button" id="statistics-finance" class="build-status-button" aria-pressed="true" aria-controls="statistics-finance-panel">Finanzen</button>
         <button type="button" id="statistics-traffic" class="build-status-button" aria-pressed="false" aria-controls="statistics-traffic-panel">Verkehr</button>
+        <button type="button" id="statistics-rooms" class="build-status-button" aria-pressed="false" aria-controls="statistics-rooms-panel">Räume</button>
       </div>
       <section id="statistics-finance-panel" aria-labelledby="statistics-finance">
         <dl class="statistics-metrics">
@@ -288,6 +290,28 @@
           </button>
           <p id="statistics-no-bottleneck">Keine Warteschlange erfasst.</p>
         </section>
+      </section>
+      <section id="statistics-rooms-panel" aria-labelledby="statistics-rooms" hidden>
+        <div class="room-statistic-filters">
+          <label for="room-statistic-metric">Kennzahl</label>
+          <select id="room-statistic-metric">
+            <option value="income-per-cell">Ertrag je Baufeld</option>
+            <option value="visits">Besuche</option>
+          </select>
+          <label id="room-statistic-period-label" for="room-statistic-period" hidden>Besuchszeitraum</label>
+          <select id="room-statistic-period" hidden>
+            <option value="yesterday">Gestern</option>
+            <option value="today">Heute</option>
+          </select>
+        </div>
+        <p id="room-statistic-scope"></p>
+        <p id="room-statistic-empty" hidden></p>
+        <ul id="room-statistic-list" aria-label="Räume im Vergleich" hidden></ul>
+        <div id="room-statistic-paging" hidden>
+          <button type="button" id="room-statistic-prev" class="build-status-button">Zurück</button>
+          <span id="room-statistic-page" aria-live="polite"></span>
+          <button type="button" id="room-statistic-next" class="build-status-button">Weiter</button>
+        </div>
       </section>
     </div>
   </dialog>
