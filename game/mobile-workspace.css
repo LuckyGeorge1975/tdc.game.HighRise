@@ -152,13 +152,11 @@
   .game-workspace .build-status { gap: 3px 8px; }
   #heatmap-key { flex: 1 1 auto; }
   #heatmap-key[open] { flex-basis: 100%; }
-  #heatmap-key summary,
-  #locked-rooms summary {
+  #heatmap-key summary {
     display: list-item;
     min-height: 44px;
     padding-block: 12px;
     color: var(--blue);
     cursor: pointer;
   }
-  #locked-rooms { margin-top: 6px; border-top: 1px solid var(--line); }
 }

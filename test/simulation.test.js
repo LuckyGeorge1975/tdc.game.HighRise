@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, SHAFT_MOVE_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, unlockedEventsBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -910,4 +910,22 @@ test('Versicherung: laufende Prämie, übernimmt 60 % von Feuer- und Einbruchsch
   assert.equal(loadGame(JSON.stringify(state)).insured, true);
   toggleInsurance(state);
   assert.equal(insurancePremium(state), 0);
+});
+
+test('Feuer und Einbrüche beginnen erst mit verfügbarer Sicherheitszentrale', () => {
+  const protectedToolsAvailable = { ...securityTower(13, 0), milestone: 3 };
+  for (const danger of [fire, burglary]) {
+    const day = Array.from({ length: 300 }, (_, day) => day).find(day => danger(protectedToolsAvailable, day));
+    assert.notEqual(day, undefined);
+    const locked = { ...structuredClone(protectedToolsAvailable), milestone: 2, hour: day * 24 - 1 };
+    assert.equal(danger(locked, day), null);
+    advanceHour(locked);
+    assert.equal(locked.lastFire, undefined);
+    assert.ok(locked.history.every(entry => !/Feuer im Turm|Einbruch/.test(entry.message)));
+    assert.ok(danger(protectedToolsAvailable, day).loss > 0);
+  }
+  assert.deepEqual(unlockedEventsBy(1).map(event => event.title), ['Messe in der Stadt']);
+  assert.deepEqual(unlockedEventsBy(2).map(event => event.title), ['Hochzeitssaison']);
+  assert.deepEqual(unlockedEventsBy(3).map(event => event.title), ['Einbrüche', 'Feuer im Turm', 'VIP-Besuch']);
+  assert.deepEqual(unlockedEventsBy(5), []);
 });
