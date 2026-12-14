@@ -1,0 +1,164 @@
+.workspace-toolbar { display: none; }
+
+@media (max-width: 720px) {
+  .game-workspace {
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+  .game-workspace > main {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+    width: 100%;
+    margin: 0 auto;
+    padding-block: 8px 0;
+  }
+  .game-workspace > main > .overview { margin-bottom: 8px; }
+  .game-workspace > main > .overview .metric { min-height: 48px; }
+  .game-workspace .layout,
+  .game-workspace .tower-column {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    min-height: 0;
+  }
+  .game-workspace .layout { align-items: stretch; }
+  .game-workspace .blueprint {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .game-workspace .viewport {
+    height: auto;
+    flex: 1 1 0;
+    min-height: 0;
+    overscroll-behavior: contain;
+  }
+  .game-workspace .scene { align-items: center; }
+  .game-workspace .blueprint-footer { display: none; }
+  .game-workspace .blueprint-head { min-height: 44px; padding-block: 4px; }
+  .game-workspace .build-status { padding-block: 4px; }
+  .game-workspace .build-status .build-status-button { min-height: 32px; }
+  .game-workspace #tower-nav button, .game-workspace #tower-nav select { min-height: 40px; }
+  .game-workspace .roof-build { min-height: 38px; }
+  .workspace-toolbar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 8px;
+    padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+    background: var(--bg);
+  }
+  .workspace-toolbar button,
+  .workspace-toolbar #build-open {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 7px;
+    min-height: 46px;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  #info-open { border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+  #info-open #info-marker { color: var(--accent); font-size: 11px; }
+  .workspace-sheet[open] {
+    position: fixed;
+    inset: auto 0 0;
+    display: flex;
+    flex-direction: column;
+    width: min(100%, 520px);
+    max-width: 100%;
+    max-height: min(78dvh, 700px);
+    margin: 0 auto;
+    padding: 0;
+    overflow: hidden;
+    border-radius: 14px 14px 0 0;
+  }
+  .workspace-sheet-header, .workspace-sheet-footer { padding: 12px; }
+  .workspace-sheet-header h2 { margin: 0; font-size: 18px; }
+  .workspace-sheet .dialog-close { top: 5px; right: 7px; width: 44px; height: 44px; }
+  .workspace-tabs {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    border-block: 1px solid var(--line);
+    padding-inline: 8px;
+  }
+  .workspace-tabs button {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    min-height: 44px;
+    padding-inline: 4px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .workspace-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--text); }
+  .workspace-sheet-content {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+  }
+  .workspace-sheet-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .workspace-sheet #save-state { font-size: 11px; }
+  .workspace-sheet #settings-open-mobile { min-height: 44px; }
+  #build-feedback { color: var(--danger); margin: 0; padding: 8px 12px 0; }
+  #build-sheet .construction, #build-sheet .tower-actions, #info-operations-panel .operations {
+    border: 0;
+    padding: 0;
+    background: none;
+  }
+  #build-sheet .construction h2,
+  #build-sheet .tower-actions h2,
+  #build-layout-panel .layout-tools summary { display: none; }
+  #build-sheet .tower-actions .build-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    overflow: visible;
+  }
+  #build-layout-panel .layout-tools { margin-top: 0; }
+  #build-layout-panel .layout-actions button { min-height: 44px; }
+  #info-overview-panel .goal { margin-bottom: 0; }
+  #info-overview-panel .goal-steps > p { grid-column: 1 / -1; }
+  #info-overview-panel .day-event { margin: 8px 0 0; }
+  #info-operations-panel .operations { display: block; }
+  #info-operations-panel .operations section {
+    padding: 8px 0;
+    border-left: 0;
+  }
+  #info-operations-panel .operations section + section { border-top: 1px solid var(--line); }
+  #room-sheet, #stars-details, #settings, #help { max-height: min(85dvh, 720px); overscroll-behavior: contain; }
+  #room-sheet .dialog-close, #stars-details .dialog-close, #settings .dialog-close, #help .dialog-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+#heatmap-key { flex: 1 0 100%; }
+#heatmap-key summary { display: none; }
+
+@media (max-width: 720px) {
+  .game-workspace .build-selection:not(:has(button:not([hidden]))) { display: none; }
+  .game-workspace .build-status { gap: 3px 8px; }
+  #heatmap-key { flex: 1 1 auto; }
+  #heatmap-key[open] { flex-basis: 100%; }
+  #heatmap-key summary,
+  #locked-rooms summary {
+    display: list-item;
+    min-height: 44px;
+    padding-block: 12px;
+    color: var(--blue);
+    cursor: pointer;
+  }
+  #locked-rooms { margin-top: 6px; border-top: 1px solid var(--line); }
+}

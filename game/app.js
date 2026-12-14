@@ -1,3 +1,4 @@
+import { initMobileWorkspace } from './mobile-workspace.js';
 import { drawIcons } from './icons.js';
 import { activateGraphics } from './graphics.js';
 import { HEATMAP_LEGENDS, HEATMAP_NOTES, heatmapRoomKey, heatmapValues } from './heatmaps.js';
@@ -13,13 +14,13 @@ import {
   upgradeLift, upgradeExpress, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
   unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
-  PENTHOUSE_FULL_SATISFACTION, penthouseFactor,
+  PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
   starRating, STAR_BONUS, STAR_LEVELS, adjustedHourlyNet,
-  vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
+  overdraftInterest, OVERDRAFT_DAILY_RATE, vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
 } from './simulation.js';
 import {
-  TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes,
+  TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes, CLUB_ARRIVALS,
   syncPopulation, setCars, liveStats, inService, queueOnFloor, venueMeasurement,
   tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
@@ -29,6 +30,8 @@ const numbers = new Intl.NumberFormat('de-DE');
 const minutes = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const money = amount => numbers.format(amount) + ' €';
 const rentPerHour = amount => `${money(Math.round(amount * 10) / 10)}/h`;
+const noiseReduction = Math.round((1 - NOISE_FACTOR) * 100);
+const clubNoiseNote = `Lärm · −${noiseReduction} % Wohn- und Hotelmiete auf dieser und den ${NOISE_RADIUS === 1 ? 'direkt benachbarten Etagen' : `je ${NOISE_RADIUS} nächsten Etagen`}`;
 const penthouseRentNote = `Volle Miete ab ${PENTHOUSE_FULL_SATISFACTION} % Zufriedenheit`;
 const hourLabel = hour => String(hour % 24).padStart(2, '0') + ':00';
 const tickTimeLabel = tick => {
@@ -45,8 +48,6 @@ const towerNav = byId('tower-nav');
 const towerFloor = byId('tower-floor');
 const buildSheet = byId('build-sheet');
 const roomSheet = byId('room-sheet');
-const construction = byId('construction');
-const compactView = matchMedia('(max-width: 720px)');
 const floorTraffic = byId('floor-traffic');
 const trafficFloor = byId('traffic-floor');
 const roomButtons = new Map();
@@ -115,33 +116,20 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
     ${info.visitors || type === 'condo' || type === 'security' || type === 'penthouse' ? '<span class="room-forecast"></span>' : ''}`;
   button.addEventListener('click', () => {
     selectTool(type);
-    closeBuildSheet();
+    workspace.closeBuild();
   });
   byId('build-list').append(button);
   roomButtons.set(type, button);
 }
 drawIcons(graphics.icons);
 
-function positionBuildMenu() {
-  if (compactView.matches) buildSheet.append(construction);
-  else {
-    if (buildSheet.open) buildSheet.close();
-    byId('layout').prepend(construction);
-  }
-}
-
-function closeBuildSheet() {
-  if (!buildSheet.open) return;
-  buildSheet.close();
-  viewport.focus({ preventScroll: true });
-}
-
-positionBuildMenu();
-compactView.addEventListener('change', positionBuildMenu);
+const workspace = initMobileWorkspace();
 byId('build-open').addEventListener('click', () => {
-  byId('build-feedback').hidden = true;
-  buildSheet.showModal();
-  (roomButtons.get(selected) ?? roomButtons.get('office')).focus();
+  if (heatmapMode.value !== 'normal') {
+    heatmapMode.value = 'normal';
+    refreshHeatmapControls();
+  }
+  workspace.openBuild(state.floors.length === 1 && !bottomFloor(state) ? 'build-expansion' : 'build-rooms');
 });
 
 function save() {
@@ -220,9 +208,8 @@ function updateTools() {
     button.classList.toggle('over-budget', !locked && !heightMissing && state.cash < info.cost);
     if (info.visitors) {
       const demand = venueDemand(state, type);
-      button.querySelector('.room-forecast').textContent = demand
-        ? `Prognose ${rentPerHour(info.income * demand)}`
-        : 'Ohne Kundschaft · 0 €/h';
+      const forecast = demand ? `Prognose ${rentPerHour(info.income * demand)}` : 'Ohne Kundschaft · 0 €/h';
+      button.querySelector('.room-forecast').textContent = type === 'club' ? `${forecast} · ${clubNoiseNote}` : forecast;
     } else if (type === 'condo') {
       button.querySelector('.room-forecast').textContent = `Aktueller Verkaufspreis ${money(condoPrice(state, incomeMultiplier(settings)))} · ab ${CONDO_SALE_HOURS} Spielstunden`;
     } else if (type === 'security') {
@@ -243,6 +230,7 @@ function updateTools() {
     button.classList.toggle('over-budget', state.cash < cost);
     button.querySelector('small').textContent = full ? 'Maximum' : money(cost);
   }
+  workspace.updateCatalogue();
   const basements = Math.abs(bottomFloor(state));
   byId('layout-summary').textContent = `${rightColumn(state) - leftColumn(state)} Felder breit · ${basements} Untergeschoss${basements === 1 ? '' : 'e'}`;
   byId('move-shaft').setAttribute('aria-pressed', String(selected === 'shaft'));
@@ -274,6 +262,20 @@ function updateHud() {
   byId('weekday').textContent = WEEKDAYS[weekdayOf(Math.floor(state.hour / 24))];
   byId('clock').textContent = hourLabel(state.hour);
   byId('cash').textContent = money(state.cash);
+  byId('cash').classList.toggle('overdrawn', state.cash < 0);
+  byId('overdraft-info').hidden = state.cash >= 0;
+  if (state.cash < 0) {
+    byId('overdraft-rate').textContent =
+      `${numbers.format(OVERDRAFT_DAILY_RATE * 100)} % pro Spieltag · ${money(overdraftInterest(state.cash))} beim aktuellen Minus`;
+  }
+  const fire = state.lastFire;
+  const fireToday = fire?.day === Math.floor(state.hour / 24);
+  byId('fire-event').hidden = !fireToday;
+  if (fireToday) {
+    byId('fire-result').textContent = fire.prevented
+      ? 'Die Brandwache hat das Feuer gelöscht.'
+      : `${money(fire.loss)} Schaden · −2 Prozentpunkte Zufriedenheit`;
+  }
   const live = liveStats(traffic);
   const multiplier = incomeMultiplier(settings);
   const rawNet = hourlyNet(state, live.reliability, live.venueFill);
@@ -338,6 +340,7 @@ function updateHud() {
     return entry;
   }));
   updateBuildingServices();
+  workspace.updateEvents();
 }
 
 function updateVipDisplay(stars, multiplier) {
@@ -403,7 +406,7 @@ function updateBuildingServices() {
     const missing = Math.round(servicedFloors * (1 - coverage));
     const stations = Math.ceil(missing / SECURITY_FLOORS);
     byId('security-coverage').textContent = active ? `${Math.round(coverage * 100)} %` : 'Aus';
-    byId('security-note').textContent = !active ? 'Einbruchsereignisse sind deaktiviert.' :
+    byId('security-note').textContent = !active ? 'Einbrüche und Brände sind deaktiviert.' :
       stations === 0 ? 'Der Turm ist vollständig geschützt.' :
       stations === 1 ? 'Für vollen Schutz fehlt eine Sicherheitszentrale.' :
       `Für vollen Schutz fehlen ${stations} Sicherheitszentralen.`;
@@ -412,12 +415,14 @@ function updateBuildingServices() {
 }
 
 byId('security-plan').addEventListener('click', () => {
+  workspace.closeInfo();
   selectTool('security');
   viewport.scrollIntoView({ block: 'nearest' });
   viewport.focus({ preventScroll: true });
 });
 byId('condo-inspect').addEventListener('click', () => {
   if (!nextCondo) return;
+  workspace.closeInfo();
   jumpToFloor(nextCondo.floor);
   setFocus(nextCondo.floor, nextCondo.column);
   updateRoomDetails();
@@ -530,7 +535,7 @@ function drawTower() {
 
 function updateTowerNav() {
   // Kleine Überstände im Startturm brauchen noch keine eigene Navigation.
-  const rowHeight = byId('tower-level-1').offsetHeight;
+  const rowHeight = (byId('tower-level-1') ?? byId('tower-level-0')).offsetHeight;
   const hide = !bottomFloor(state) && viewport.scrollHeight - viewport.clientHeight < rowHeight;
   if (hide && towerNav.contains(document.activeElement)) viewport.focus({ preventScroll: true });
   towerNav.hidden = hide;
@@ -587,6 +592,7 @@ function addFloor() {
     byId('message').scrollIntoView({ block: 'nearest' });
     return;
   }
+  workspace.closeBuild();
   focusCell = { floor: state.floors.length - 1, column: 0 };
   drawTower();
   getCell(focusCell.floor, 0).focus({ preventScroll: true });
@@ -724,19 +730,21 @@ function updateRoomDetails() {
   const luxuryFactor = penthouse ? penthouseFactor(state.satisfaction) : 1;
   const coverage = hotel ? serviceCoverage(state) : 1;
   const hotelFactor = hotelServiceFactor(coverage);
-  byId('room-forecast-row').hidden = !penthouse && !info.visitors && factor === 1 && hotelFactor === 1;
+  const noisy = NOISE_SENSITIVE.includes(room.type) && noisyFloors(state).has(floor);
+  byId('room-forecast-row').hidden = !penthouse && !info.visitors && !noisy && factor === 1 && hotelFactor === 1;
   const measured = info.visitors ? liveStats(traffic).venueFill[venueKey(floor, room)] : undefined;
   const fill = info.visitors ? measured ?? venueDemand(state) : 1;
-  byId('room-forecast').textContent = rentPerHour(rent * factor * fill * hotelFactor * luxuryFactor);
+  byId('room-forecast').textContent = rentPerHour(rent * factor * fill * hotelFactor * luxuryFactor * (noisy ? NOISE_FACTOR : 1));
   const sources = [];
   if (info.visitors) sources.push(measured === undefined ? 'Nachfrageprognose' : 'Gemessene Besuche');
   if (factor !== 1) sources.push('Tagesereignis');
   if (hotelFactor !== 1) sources.push('Hotelbetreuung');
   if (penthouse) sources.push(penthouseRentNote);
+  if (noisy) sources.push(`Nachtclub-Lärm · −${noiseReduction} %`);
   byId('room-rent-source').textContent = sources.join(' · ');
   const security = room.type === 'security';
   byId('room-service-row').hidden = !hotel && !security && room.type !== 'housekeeping';
-  byId('room-service-label').textContent = security ? 'Einbruchschutz im Turm' : 'Hotelbetreuung';
+  byId('room-service-label').textContent = security ? 'Einbruch- und Brandschutz' : 'Hotelbetreuung';
   byId('room-service').textContent = security ? `${Math.round(securityCoverage(state) * 100)} % abgedeckt` :
     hotel ? `${Math.round(100 * coverage)} % abgedeckt` : `Bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels`;
   byId('room-visits-row').hidden = !info.visitors || heatmapMode.value === 'visits';
@@ -744,6 +752,11 @@ function updateRoomDetails() {
     const visits = venueMeasurement(traffic, floor, room);
     const count = value => value === null ? '–' : numbers.format(value);
     byId('room-visits').textContent = `Heute ${count(visits.today)} · Gestern ${count(visits.yesterday)}`;
+  }
+  byId('room-club-row').hidden = room.type !== 'club';
+  if (room.type === 'club') {
+    byId('room-club-noise').textContent = clubNoiseNote;
+    byId('room-club-hours').textContent = CLUB_ARRIVALS.map(minute => tickTimeLabel(minute * TICKS_PER_MINUTE)).join('–');
   }
   byId('room-cinema-row').hidden = room.type !== 'cinema';
   if (room.type === 'cinema') {
@@ -823,7 +836,10 @@ function changeLayout(result, success, floor) {
   feedback.hidden = !result;
   if (!finishAction(result, success)) return false;
   drawTower();
-  if (floor !== undefined) jumpToFloor(floor);
+  if (floor !== undefined) {
+    workspace.closeBuild();
+    jumpToFloor(floor);
+  }
   return true;
 }
 
@@ -836,20 +852,24 @@ byId('extend-east').addEventListener('click', () => {
 byId('dig-basement').addEventListener('click', () => changeLayout(digBasement(state), 'Untergeschoss gebaut.', bottomFloor(state)));
 byId('move-shaft').addEventListener('click', () => {
   selectTool(selected === 'shaft' ? null : 'shaft');
+  workspace.closeBuild();
   viewport.scrollIntoView({ block: 'nearest' });
   viewport.focus({ preventScroll: true });
 });
 byId('floor-build').addEventListener('click', addFloor);
 byId('express-build').addEventListener('click', () => {
   if (finishAction(upgradeExpress(state), state.express > 1 ? 'Zweite Schnellkabine gebaut.' : 'Schnellaufzug gebaut.')) {
+    workspace.closeBuild();
     drawTower();
   } else byId('message').scrollIntoView({ block: 'nearest' });
 });
 byId('lift-build').addEventListener('click', () => {
-  if (!finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) byId('message').scrollIntoView({ block: 'nearest' });
+  if (finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) workspace.closeBuild();
+  else byId('message').scrollIntoView({ block: 'nearest' });
 });
 byId('demolish').addEventListener('click', () => {
   selectTool(selected === 'demolish' ? null : 'demolish');
+  workspace.closeBuild();
   if (selected === 'demolish') {
     viewport.scrollIntoView({ block: 'nearest' });
     viewport.focus({ preventScroll: true });
@@ -1125,7 +1145,7 @@ initSettingsUI({
 });
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || help.open || starsDialog.open || settingsDialog.open || buildSheet.open || roomSheet.open || !selected) return;
+  if (event.key !== 'Escape' || help.open || starsDialog.open || settingsDialog.open || workspace.isOpen() || roomSheet.open || !selected) return;
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
 });
@@ -1140,15 +1160,21 @@ byId('reset').addEventListener('click', () => {
   drawTower();
   updateHud();
   updateTrafficInfo();
-  selectTool('office');
+  selectInitialTool();
   save();
 });
+
+function selectInitialTool() {
+  const empty = state.floors.length === 1 && !bottomFloor(state);
+  selectTool(empty ? null : 'office');
+  if (empty) announce('Baue zuerst ein Stockwerk.');
+}
 
 focusCell.floor = Math.max(1, Math.min(focusCell.floor, state.floors.length - 1));
 startTraffic();
 drawTower();
 updateHud();
-selectTool('office');
+selectInitialTool();
 save();
 updateTrafficInfo();
 if (document.hidden) suspendClock();

@@ -297,7 +297,7 @@ export const DAY_EVENTS = [
   { id: 'fair', title: 'Messe in der Stadt', text: 'Hotels, Restaurants und Cafés sind gefragt (+40 % Miete).', factor: { hotel: 1.4, restaurant: 1.4, cafe: 1.4 } },
   { id: 'street-party', title: 'Straßenfest', text: 'Läden und Cafés machen mehr Umsatz (+40 % Miete).', factor: { shop: 1.4, cafe: 1.4 } },
   { id: 'slump', title: 'Konjunkturflaute', text: 'Büros zahlen weniger (−20 % Miete).', factor: { office: 0.8 } },
-  { id: 'rain', title: 'Regentag', text: 'Kino, Cafés und Restaurants sind voll, Läden leer (+40 % bzw. −15 % Miete).', factor: { cinema: 1.4, cafe: 1.25, restaurant: 1.25, shop: 0.85 } },
+  { id: 'rain', title: 'Regentag', text: 'Kino +40 %, Cafés und Restaurants +25 %, Läden −15 % Miete.', factor: { cinema: 1.4, cafe: 1.25, restaurant: 1.25, shop: 0.85 } },
   { id: 'startup-hype', title: 'Start-up-Boom', text: 'Büros sind begehrt (+30 % Miete).', factor: { office: 1.3 } },
   { id: 'wedding-season', title: 'Hochzeitssaison', text: 'Hotels, Restaurants und Penthäuser feiern mit (+30 % Miete).', factor: { hotel: 1.3, restaurant: 1.3, penthouse: 1.3 } },
   { id: 'housing-boom', title: 'Wohnungsmangel', text: 'Wohnungen sind gefragt (+25 % Miete).', factor: { flat: 1.25 } },
@@ -482,6 +482,7 @@ export function advanceHour(state, live, options = {}) {
       appendEvent(state, `VIP-Besuch: Der Promi war unzufrieden, schlechte Presse (ab ${VIP_MIN_SATISFACTION} % Zufriedenheit zahlt er).`);
     }
     const blaze = fire(state);
+    if (blaze) state.lastFire = { day, loss: blaze.loss, prevented: blaze.prevented };
     if (blaze?.prevented) appendEvent(state, 'Feuer im Turm: Die Brandwache hat es sofort gelöscht.');
     else if (blaze) {
       state.cash -= blaze.loss;
@@ -544,6 +545,10 @@ export function loadGame(raw) {
     saved.dayEvents ??= true;
     saved.condoSales ??= 0;
     saved.stars = Number.isInteger(saved.stars) && saved.stars >= 0 && saved.stars <= STAR_LEVELS.length ? saved.stars : 0;
+    const blaze = saved.lastFire;
+    if (!blaze || !Number.isSafeInteger(blaze.day) || blaze.day < 0 || blaze.day > Math.floor(saved.hour / 24) ||
+        !Number.isSafeInteger(blaze.loss) || blaze.loss < 0 || blaze.loss > FIRE_MAX_LOSS ||
+        typeof blaze.prevented !== 'boolean' || (blaze.prevented && blaze.loss !== 0)) delete saved.lastFire;
     const visit = saved.lastVipVisit;
     if (!visit || !Number.isSafeInteger(visit.day) || visit.day < 0 || visit.day > Math.floor(saved.hour / 24) ||
         !Number.isSafeInteger(visit.bonus) || visit.bonus < 0 ||
