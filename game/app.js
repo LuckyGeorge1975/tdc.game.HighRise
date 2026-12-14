@@ -18,7 +18,7 @@ import {
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
-  starRating, STAR_BONUS, takeLoan, repayLoan, LOAN_AMOUNT, LOAN_INSTALLMENT, startAd, toggleInsurance, insurancePremium, RENT_POLICIES, rentPolicy, cycleRentPolicy, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
+  starRating, STAR_BONUS, takeLoan, repayLoan, importGame, LOAN_AMOUNT, LOAN_INSTALLMENT, startAd, toggleInsurance, insurancePremium, RENT_POLICIES, rentPolicy, cycleRentPolicy, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
   overdraftInterest, OVERDRAFT_DAILY_RATE, vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
 } from './simulation.js';
 import {
@@ -1208,6 +1208,41 @@ document.addEventListener('keydown', event => {
       workspace.isOpen() || roomSheet.open || !selected) return;
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
+});
+function restartWith(next) {
+  state = next;
+  startTraffic();
+  for (const view of dots.values()) view.element.remove();
+  dots.clear();
+  focusCell = { floor: 2, column: 0 };
+  help.close();
+  drawTower();
+  updateHud();
+  updateTrafficInfo();
+  selectInitialTool();
+  save();
+}
+byId('save-export').addEventListener('click', async () => {
+  const text = JSON.stringify({ ...state, traffic });
+  try {
+    await navigator.clipboard.writeText(text);
+    announce('Spielstand in die Zwischenablage kopiert.');
+  } catch {
+    window.prompt('Spielstand zum Kopieren markieren:', text);
+  }
+  help.close();
+});
+byId('save-import').addEventListener('click', () => {
+  const text = window.prompt('Eingefügten Spielstand laden (ersetzt den aktuellen Turm):');
+  if (text === null) return;
+  const imported = importGame(text);
+  if (!imported) {
+    announce('Das ist kein gültiger Spielstand.', true);
+    help.close();
+    return;
+  }
+  restartWith(imported);
+  announce('Spielstand geladen.');
 });
 byId('reset').addEventListener('click', () => {
   if (!window.confirm('Deinen lokalen Spielstand löschen und einen neuen Turm starten?')) return;

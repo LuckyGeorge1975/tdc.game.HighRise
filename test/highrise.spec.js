@@ -1036,3 +1036,18 @@ test('Mobile Statistik zeigt sieben Spieltage und springt zur Engpass-Etage', as
     await page.close();
   }
 });
+
+test('Ein eingefügter Spielstand ersetzt den Turm, Unsinn wird abgelehnt', async ({ page }) => {
+  await page.goto('./');
+  const imported = { ...newGame(), cash: 77777, speed: 0, floors: [[], [{ type: 'office', start: 0 }]] };
+  const answers = ['das ist kein json', JSON.stringify(imported)];
+  page.on('dialog', dialog => dialog.accept(answers.shift()));
+  await page.locator('#help-open').click();
+  await page.locator('#save-import').click();
+  await expect(page.locator('#message')).toContainText('kein gültiger Spielstand');
+  await page.locator('#help-open').click();
+  await page.locator('#save-import').click();
+  await expect(page.locator('#message')).toContainText('Spielstand geladen');
+  await expect(page.locator('.room')).toHaveCount(1);
+  await expect(page.locator('#cash')).toContainText('77.777');
+});

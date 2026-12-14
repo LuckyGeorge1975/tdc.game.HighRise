@@ -142,3 +142,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Steuer
 
 - Alle 7 Tage (Mitternacht, `TAX_PERIOD_DAYS`) werden 8 % von `state.taxBase` fällig (`taxDue`, Meldung „Steuerbescheid“). `taxBase` sammelt Betriebsergebnis und Bauausgaben (beides in `statistics.js` `recordOperating`/`recordConstruction`), Verlustwochen zahlen nichts, kein Verlustvortrag. Optional validiert.
+
+## Spielstand übertragen
+
+- Im Hilfedialog: „Spielstand kopieren“ (Zwischenablage, sonst Prompt) und „Spielstand einfügen“ (`importGame`, nutzt die strenge Prüfung von `loadGame` mit Fallback `null`; ersetzt den Turm, ungültiger Text ändert nichts). `loadGame(raw, fallback)` nimmt dafür einen optionalen Fallback.

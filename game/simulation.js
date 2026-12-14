@@ -613,7 +613,13 @@ export function advanceHour(state, live, options = {}) {
   }
 }
 
-export function loadGame(raw) {
+// Spielstand-Übertragung: Gibt den geladenen Stand zurück oder null, wenn der Text kein gültiger Spielstand ist.
+export function importGame(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  return loadGame(raw.trim(), () => null);
+}
+
+export function loadGame(raw, fallback = newGame) {
   try {
     const saved = JSON.parse(raw);
     if (!saved || saved.version !== 1 || !Array.isArray(saved.floors) ||
@@ -626,23 +632,23 @@ export function loadGame(raw) {
         (saved.express !== undefined && !(Number.isInteger(saved.express) && saved.express >= 0 && saved.express <= EXPRESS_MAX)) ||
         !Number.isInteger(saved.milestone) || saved.milestone < 0 || saved.milestone > GOALS.length ||
         !Number.isInteger(saved.satisfaction) || saved.satisfaction < 0 || saved.satisfaction > 100 ||
-        !Number.isInteger(saved.queue) || saved.queue < 0 || ![0, 1, 3].includes(saved.speed)) return newGame();
+        !Number.isInteger(saved.queue) || saved.queue < 0 || ![0, 1, 3].includes(saved.speed)) return fallback();
 
     for (const side of ['west', 'east']) {
-      if (saved[side] !== undefined && (!Number.isInteger(saved[side]) || saved[side] < 0 || saved[side] > MAX_WINGS)) return newGame();
+      if (saved[side] !== undefined && (!Number.isInteger(saved[side]) || saved[side] < 0 || saved[side] > MAX_WINGS)) return fallback();
     }
-    if (!Number.isInteger(shaftColumn(saved)) || shaftColumn(saved) < leftColumn(saved) || shaftColumn(saved) >= rightColumn(saved)) return newGame();
-    if (saved.basements !== undefined && (!Array.isArray(saved.basements) || saved.basements.length > MAX_BASEMENTS)) return newGame();
+    if (!Number.isInteger(shaftColumn(saved)) || shaftColumn(saved) < leftColumn(saved) || shaftColumn(saved) >= rightColumn(saved)) return fallback();
+    if (saved.basements !== undefined && (!Array.isArray(saved.basements) || saved.basements.length > MAX_BASEMENTS)) return fallback();
     for (const [level, floor] of allFloors(saved)) {
-      if (!Array.isArray(floor)) return newGame();
+      if (!Array.isArray(floor)) return fallback();
       const occupied = new Set([shaftColumn(saved)]);
       for (const room of floor) {
         if (!room || !Object.hasOwn(ROOM_TYPES, room.type) || !Number.isInteger(room.start) || room.start < leftColumn(saved) ||
             [room.since, room.soldAt].some(hour => hour !== undefined && !(Number.isSafeInteger(hour) && hour >= 0)) ||
             room.start + ROOM_TYPES[room.type].width > rightColumn(saved) ||
-            (level < 0 && !BASEMENT_TYPES.includes(room.type)) || (level >= 0 && ROOM_TYPES[room.type].basementOnly)) return newGame();
+            (level < 0 && !BASEMENT_TYPES.includes(room.type)) || (level >= 0 && ROOM_TYPES[room.type].basementOnly)) return fallback();
         for (let cell = room.start; cell < room.start + ROOM_TYPES[room.type].width; cell++) {
-          if (occupied.has(cell)) return newGame();
+          if (occupied.has(cell)) return fallback();
           occupied.add(cell);
         }
       }
@@ -692,6 +698,6 @@ export function loadGame(raw) {
     }
     return saved;
   } catch {
-    return newGame();
+    return fallback();
   }
 }
