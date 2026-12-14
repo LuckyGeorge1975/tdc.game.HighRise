@@ -684,6 +684,11 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     await page.locator('#extend-east').tap();
     await page.locator('#dig-basement').tap();
     await expect(page.locator('#layout-summary')).toHaveText('14 Felder breit · 1 Untergeschoss');
+    const street = await page.locator('.street').boundingBox();
+    const firstBasement = await page.locator('#tower-level--1').boundingBox();
+    const scene = await page.locator('.scene').boundingBox();
+    expect(street.y).toBeCloseTo(firstBasement.y);
+    expect(street.width).toBeCloseTo(scene.width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
     await openMobileBuild(page, 'Grundriss');
     await page.locator('#move-shaft').tap();
@@ -882,6 +887,10 @@ test('Mobiler Leerstart hält Turm und Aktionen ohne Seitenscrollen erreichbar',
       }))).toEqual({ height: 915, width: 412, top: 0 });
     };
     await checkWorkspace();
+    const street = page.locator('.street');
+    await expect(street).toBeInViewport();
+    const groundFloor = await page.locator('#tower-level-0').boundingBox();
+    expect((await street.boundingBox()).y).toBeCloseTo(groundFloor.y + groundFloor.height);
     await expect(page.getByRole('button', { name: 'Bauen', exact: true })).toBeInViewport();
     await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
     const sheet = page.getByRole('dialog', { name: 'Bauen' });

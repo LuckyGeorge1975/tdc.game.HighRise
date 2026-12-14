@@ -481,6 +481,7 @@ function drawTower() {
   grid.style.setProperty('--shaft-left', `${(shaftIndex + .09) / columns * 100}%`);
   grid.style.setProperty('--shaft-width', `${.83 / columns * 100}%`);
   viewport.style.setProperty('--extra-columns', columns - COLUMNS);
+  viewport.style.setProperty('--basement-count', Math.abs(bottomFloor(state)));
   for (const [floor, rooms] of allFloors(state).reverse()) {
     const row = document.createElement('div');
     row.className = floor > 0 && state.express && isExpressStop(floor) ? 'floor sky' : 'floor';
