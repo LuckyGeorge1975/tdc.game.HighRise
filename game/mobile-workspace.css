@@ -35,7 +35,7 @@
     min-height: 0;
     overscroll-behavior: contain;
   }
-  .game-workspace .scene:has(.ground-floor:first-child) { align-items: center; }
+  .game-workspace .scene { align-items: center; }
   .game-workspace .blueprint-footer { display: none; }
   .game-workspace .blueprint-head { min-height: 44px; padding-block: 4px; }
   .game-workspace .build-status { padding-block: 4px; }
@@ -68,6 +68,7 @@
     display: flex;
     flex-direction: column;
     width: min(100%, 520px);
+    max-width: 100%;
     max-height: min(78dvh, 700px);
     margin: 0 auto;
     padding: 0;
