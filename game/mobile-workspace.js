@@ -46,20 +46,6 @@ export function initMobileWorkspace() {
   });
   const extension = document.querySelector('.layout-tools');
   const legend = byId('heatmap-key');
-  const catalog = byId('build-list');
-  const locks = byId('locked-rooms');
-  const lockedList = byId('locked-room-list');
-  const roomCards = [...catalog.children];
-  const updateCatalogue = () => {
-    const locked = compact.matches ? roomCards.filter(card => card.disabled) : [];
-    const available = roomCards.filter(card => !locked.includes(card));
-    // Bei einer Freischaltung bleibt die Reihenfolge der Baukarte erhalten.
-    for (const [container, cards] of [[catalog, available], [lockedList, locked]]) {
-      if (container.children.length === cards.length && cards.every((card, index) => container.children[index] === card)) continue;
-      for (const card of cards) container.append(card);
-    }
-    locks.hidden = !locked.length;
-  };
   let desktopExtensionOpen = extension.open;
   const place = () => {
     if (compact.matches) desktopExtensionOpen = extension.open;
@@ -73,7 +59,6 @@ export function initMobileWorkspace() {
     }
     extension.open = compact.matches || desktopExtensionOpen;
     legend.open = !compact.matches;
-    updateCatalogue();
   };
   compact.addEventListener('change', place);
   place();
@@ -97,7 +82,6 @@ export function initMobileWorkspace() {
     closeInfo() {
       if (info.open) info.close();
     },
-    updateCatalogue,
     updateEvents() {
       byId('info-marker').hidden = ['day-event', 'vip-event', 'fire-event', 'overdraft-info'].every(id => byId(id).hidden);
     },

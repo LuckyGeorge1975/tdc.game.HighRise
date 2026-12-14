@@ -1,4 +1,5 @@
 import { initMobileWorkspace } from './mobile-workspace.js';
+import { initGoalDialog } from './goal-dialog.js';
 import { initStatistics } from './statistics-ui.js';
 import { trafficDayStats } from './statistics.js';
 import { drawIcons } from './icons.js';
@@ -14,7 +15,7 @@ import {
   MAX_FLOORS, MAX_LIFT, FLOOR_COST, LIFT_COST, ROOM_TYPES, GOALS,
   newGame, loadGame, population, roomAt, roomProblem, buildRoom, buildFloor,
   upgradeLift, upgradeExpress, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
-  unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
+  roomUnlocked, unlockedBy, unlockedEventsBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
@@ -126,6 +127,11 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
 drawIcons(graphics.icons);
 
 const workspace = initMobileWorkspace();
+const goalDialog = initGoalDialog(() => {
+  delete state.pendingGoal;
+  lastFrame = performance.now();
+  save();
+});
 let operatingNet = 0;
 const statistics = initStatistics({
   getData() {
@@ -220,15 +226,16 @@ function markBuildStarts() {
 function updateTools() {
   for (const [type, button] of roomButtons) {
     const info = ROOM_TYPES[type];
-    const locked = state.milestone + 1 < info.available;
+    const locked = !roomUnlocked(state, type);
+    button.hidden = locked;
+    if (locked) continue;
     const heightMissing = info.minFloor && state.floors.length <= info.minFloor;
     const floorRequirement = info.minFloor ? ` · ab Etage ${info.minFloor}` : '';
-    button.disabled = locked || Boolean(heightMissing);
+    button.disabled = Boolean(heightMissing);
     button.setAttribute('aria-pressed', String(selected === type));
-    const label = locked ? `Ziel ${info.available - 1} nötig` : `${info.tag} · ${info.width} Felder`;
-    button.querySelector('small').textContent = label + floorRequirement;
-    button.querySelector('b').textContent = locked ? 'Gesperrt' : money(info.cost);
-    button.classList.toggle('over-budget', !locked && !heightMissing && state.cash < info.cost);
+    button.querySelector('small').textContent = `${info.tag} · ${info.width} Felder${floorRequirement}`;
+    button.querySelector('b').textContent = money(info.cost);
+    button.classList.toggle('over-budget', !heightMissing && state.cash < info.cost);
     if (info.visitors) {
       const demand = venueDemand(state, type);
       const forecast = demand ? `Prognose ${rentPerHour(info.income * demand)}` : 'Ohne Kundschaft · 0 €/h';
@@ -253,7 +260,6 @@ function updateTools() {
     button.classList.toggle('over-budget', state.cash < cost);
     button.querySelector('small').textContent = full ? 'Maximum' : money(cost);
   }
-  workspace.updateCatalogue();
   const basements = Math.abs(bottomFloor(state));
   byId('layout-summary').textContent = `${rightColumn(state) - leftColumn(state)} Felder breit · ${basements} Untergeschoss${basements === 1 ? '' : 'e'}`;
   byId('move-shaft').setAttribute('aria-pressed', String(selected === 'shaft'));
@@ -415,8 +421,8 @@ function updateVipDisplay(stars, multiplier) {
 }
 
 function updateBuildingServices() {
-  const condoUnlocked = state.milestone + 1 >= ROOM_TYPES.condo.available;
-  const securityUnlocked = state.milestone + 1 >= ROOM_TYPES.security.available;
+  const condoUnlocked = roomUnlocked(state, 'condo');
+  const securityUnlocked = roomUnlocked(state, 'security');
   byId('building-services').hidden = !condoUnlocked && !securityUnlocked;
   byId('condo-summary').hidden = !condoUnlocked;
   byId('security-summary').hidden = !securityUnlocked;
@@ -980,19 +986,31 @@ function handleTrafficEvents() {
   updateTools();
 }
 
+function showPendingGoal() {
+  const milestone = state.pendingGoal;
+  if (!milestone) return;
+  const goal = GOALS[milestone - 1];
+  goalDialog.show({
+    name: goal.title,
+    reward: `+${money(Math.round(goal.reward * incomeMultiplier(settings)))} Bauprämie`,
+    rooms: unlockedBy(milestone),
+    events: unlockedEventsBy(milestone),
+    eventsEnabled: state.dayEvents !== false,
+  });
+}
+
 function advanceClock() {
   trafficTick(traffic);
   handleTrafficEvents();
   if (traffic.tick % TICKS_PER_HOUR !== 0) return;
   const previousGoal = state.milestone;
   advanceHour(state, liveStats(traffic), { incomeMultiplier: incomeMultiplier(settings) });
-  if (state.milestone !== previousGoal) {
-    const unlocked = unlockedBy(state.milestone);
-    announce(`Stadtziel erreicht · ${GOALS[previousGoal].title}${unlocked.length ? ` · ${unlocked.join(', ')} freigeschaltet` : ''}`);
-  }
+  const reachedGoal = state.milestone > previousGoal;
+  if (reachedGoal) state.pendingGoal = state.milestone;
   updateHud();
   updateTools();
   save();
+  if (reachedGoal) showPendingGoal();
 }
 
 // Kabinen bewegen sich zwischen den sichtbaren Etagenböden.
@@ -1125,14 +1143,14 @@ trafficFloor.addEventListener('change', updateFloorTraffic);
 function accrueFrame(now) {
   const elapsed = Math.max(0, now - (lastFrame ?? now));
   lastFrame = Math.max(now, lastFrame ?? now);
-  if (state.speed) clock.add(elapsed, state.speed);
+  if (state.speed && !goalDialog.isOpen()) clock.add(elapsed, state.speed);
   return elapsed;
 }
 
 function suspendClock() {
   if (hiddenSince !== null) return;
   accrueFrame(performance.now());
-  hiddenSince = { time: Date.now(), speed: state.speed };
+  hiddenSince = { time: Date.now(), speed: goalDialog.isOpen() ? 0 : state.speed };
   lastFrame = null;
   saveTrafficProgress();
 }
@@ -1151,7 +1169,7 @@ function resumeClock() {
 function frame(now) {
   if (hiddenSince === null && !document.hidden) {
     const elapsed = accrueFrame(now);
-    if (state.speed) {
+    if (state.speed && !goalDialog.isOpen()) {
       let lastTickAt = null;
       clock.drain(at => {
         advanceClock();
@@ -1164,6 +1182,7 @@ function frame(now) {
           presentation.record(traffic, at);
           lastTickAt = at;
         }
+        return !goalDialog.isOpen();
       });
       if (lastTickAt !== null) presentation.record(traffic, lastTickAt, true);
       if (!catchUpRemaining) renderTraffic(Math.min(elapsed, MAX_VISUAL_FRAME_MS));
@@ -1205,7 +1224,7 @@ initSettingsUI({
 });
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || help.open || starsDialog.open || settingsDialog.open || statistics.isOpen() ||
+  if (event.key !== 'Escape' || goalDialog.isOpen() || help.open || starsDialog.open || settingsDialog.open || statistics.isOpen() ||
       workspace.isOpen() || roomSheet.open || !selected) return;
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
@@ -1277,3 +1296,4 @@ if (document.hidden) suspendClock();
 requestAnimationFrame(frame);
 if (bottomFloor(state)) jumpToFloor(0);
 else viewport.scrollTop = viewport.scrollHeight;
+showPendingGoal();

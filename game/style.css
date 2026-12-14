@@ -89,6 +89,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .construction { padding: 15px 12px; }
 .construction h2 { margin: 0 3px 14px; }
 .build-list { display: grid; gap: 6px; }
+.build-list .tool[hidden] { display: none; }
 .tower-column { display: grid; gap: 12px; min-width: 0; }
 .tower-actions { padding: 10px 12px; }
 .tower-actions h2 { margin-bottom: 8px; }
@@ -346,6 +347,19 @@ dialog::backdrop { background: #0a111cbd; }
 dialog h2 { margin-top: 0; padding-right: 30px; }
 dialog p { color: var(--muted); font-size: 14px; line-height: 1.55; }
 dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
+#goal-dialog { max-height: calc(100dvh - 24px); padding: 18px; }
+#goal-dialog h2 { margin: 0 0 6px; padding: 0; font-size: 19px; }
+.goal-dialog-result { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; }
+.goal-dialog-result strong { color: var(--text); }
+#goal-dialog-reward { color: var(--accent); }
+#goal-dialog section { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 12px; }
+#goal-dialog h3 { margin: 0 0 5px; font-size: 14px; }
+#goal-dialog section p, #goal-dialog ul { margin: 0; font-size: 13px; }
+#goal-rooms { padding-left: 18px; }
+#goal-events { list-style: none; padding: 0; }
+#goal-events li + li { margin-top: 7px; }
+#goal-events p { color: var(--muted); line-height: 1.4; }
+#goal-dialog button { min-height: 44px; margin-top: 14px; width: 100%; }
 #settings { width: min(560px, calc(100% - 24px)); }
 .settings-nav { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
 .settings-nav[hidden] { display: none; }
