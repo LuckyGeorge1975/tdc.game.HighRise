@@ -14,6 +14,7 @@ export default {
     security: 'room-security.png',
     housekeeping: 'room-housekeeping.png',
     cinema: 'room-cinema.png',
+    club: 'room-club.png',
     penthouse: 'room-penthouse.png',
   },
   placeholder: 'room-placeholder.png',

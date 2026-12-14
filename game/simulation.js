@@ -5,7 +5,7 @@ export const WING_COST = 3000;
 export const MAX_BASEMENTS = 3;
 export const BASEMENT_COST = 7000;
 export const SHAFT_MOVE_COST = 4000;
-export const BASEMENT_TYPES = ['shop', 'cafe', 'restaurant', 'cinema', 'security', 'housekeeping'];
+export const BASEMENT_TYPES = ['shop', 'cafe', 'restaurant', 'cinema', 'club', 'security', 'housekeeping'];
 export const shaftColumn = state => state.shaft ?? SHAFT;
 export const leftColumn = state => -(state.west ?? 0);
 export const rightColumn = state => COLUMNS + (state.east ?? 0);
@@ -40,6 +40,7 @@ export const ROOM_TYPES = {
   security: { name: 'Sicherheit', width: 2, cost: 5000, income: 0, upkeep: 8, people: 2, icon: 'security', tag: 'Service', available: 4 },
   housekeeping: { name: 'Hausmeister', width: 2, cost: 4000, income: 0, upkeep: 6, people: 2, icon: 'housekeeping', tag: 'Service', available: 4 },
   penthouse: { name: 'Penthouse', width: 3, cost: 28000, income: 150, people: 3, icon: 'penthouse', tag: 'Luxus', available: 5, minFloor: 10 },
+  club: { name: 'Nachtclub', width: 3, cost: 11000, income: 75, people: 3, icon: 'club', tag: 'Nachtleben', available: 4, visitors: 40 },
   cinema: { name: 'Kino', width: 4, cost: 14000, income: 90, people: 4, icon: 'cinema', tag: 'Kultur', available: 5, visitors: 60 },
 };
 // Besuche pro Tag und Person aus diesen Räumen bei Läden, Cafés und Restaurants (Mittag, Abend).
@@ -357,7 +358,7 @@ export function vipVisit(state, day = Math.floor(state.hour / 24)) {
 export const SECURITY_FLOORS = 6;
 export const BURGLARY_LOSS_PER_ROOM = 400;
 export const BURGLARY_MAX_LOSS = 8000;
-const BURGLARY_TARGETS = ['office', 'shop', 'cafe', 'restaurant', 'hotel', 'cinema'];
+const BURGLARY_TARGETS = ['office', 'shop', 'cafe', 'restaurant', 'hotel', 'cinema', 'club'];
 export function securityCoverage(state) {
   const keepers = allRooms(state).filter(room => room.type === 'security').length;
   return Math.min(1, keepers * SECURITY_FLOORS / Math.max(1, state.floors.length - 1 - bottomFloor(state)));
