@@ -110,3 +110,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Nachtclub
 
 - `club` (11000 €, 3 breit, 75 €/h, 3 Personal, 40 Besucher/Tag als Referenz, ab Stadtziel 3, auch im Untergeschoss). Gäste (Büro 10 %, Wohnung/Eigentum 20 %, Hotel 25 %, Penthouse 30 %) kommen 20:30–22:00 für 1,5–2 h; Personal 19:30–23:50. Einnahmen wie bei Läden über Besuche (`visitors`). Sprite `room-club.png` ist vorerst eine Kopie des Kinobilds, Icon `club` neu.
+
+## Lärm
+
+- Ein Nachtclub senkt die Miete von Wohnungen, Eigentumswohnungen, Hotels und Penthäusern auf seiner sowie den direkt angrenzenden Etagen um 15 % (`NOISE_RADIUS`, `NOISE_FACTOR`, `noisyFloors`; `roomEconomy` liefert `noisy` je Raum). Im Untergeschoss ist der Club für die Obergeschosse unschädlich – Standortentscheidung für den Spieler. UI-Hinweis in den Raumdetails (Codex) fehlt noch.
