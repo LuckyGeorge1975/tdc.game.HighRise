@@ -18,6 +18,7 @@ const paths = {
   cafe: 'M4 8h13v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zm13 1h2a2 2 0 0 1 0 4h-2M3 21h18M8 3v2m4-2v2',
   restaurant: 'M7 3v7M4 3v5a3 3 0 0 0 6 0V3M7 11v10m10 0V3c-2.5 1.2-3.5 4-3.5 8H17',
   hotel: 'M3 19V6m0 9h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6M7.5 12.5h.01',
+  club: 'M9 18V5l10-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm10-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   cinema: 'M3 5h18v14H3zM3 9h18M3 15h18M7 5v4m5-4v4m5-4v4M7 15v4m5-4v4m5-4v4',
   condo: 'M3 19V9l9-6 9 6v10zm6 0v-7h6v7M12 6v.01',
   settings: 'M4 6h10m4 0h2M4 12h4m4 0h8M4 18h12m3 0h1M16 4v4M10 10v4M18 16v4',

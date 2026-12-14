@@ -116,6 +116,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .tool-icon.penthouse { background: #4a3f1f; color: #ffd76a; }
 .tool-icon.security { background: #3a3f55; color: #a9bdf0; }
 .tool-icon.housekeeping { background: #2f4a45; color: #9be3d2; }
+.tool-icon.club { background: #2a2250; color: #ff9bd8; }
 .tool-icon.cinema { background: #3d2f4f; color: #e0b6ff; }
 .tool-icon.utility { background: #303b48; color: #c3d2e0; }
 .tool-copy { display: grid; gap: 2px; min-width: 0; }

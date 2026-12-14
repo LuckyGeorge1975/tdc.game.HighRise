@@ -31,11 +31,13 @@ export const DEFAULTS = {
 };
 const minutes = m => m * TICKS_PER_MINUTE;
 // Ziele für Mittagspause und Abendausflug: Restaurants werden am liebsten besucht.
-const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1, cinema: 0, hotel: 0 };   // das Kino hat feste Vorstellungen, kein Zufallsziel
+const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1, cinema: 0, club: 0, hotel: 0 };   // das Kino hat feste Vorstellungen, kein Zufallsziel
 
 // Vorstellungen (Minuten seit Mitternacht, Dauer 2 h). Gäste kommen in den 15 Minuten davor und lösen so Besucherwellen aus.
 const SHOWS = { weekday: [18 * 60 + 30, 21 * 60], weekend: [13 * 60, 16 * 60, 18 * 60 + 30, 21 * 60] };
 export const cinemaShowMinutes = day => isWeekend(day) ? SHOWS.weekend : SHOWS.weekday;
+// Nachtclub: Gäste kommen zwischen 20:30 und 22:00 und bleiben 1,5–2 Stunden (vor Mitternacht wieder zu Hause bzw. draußen).
+const CLUB_CHANCE = { office: 0.1, flat: 0.2, condo: 0.2, hotel: 0.25, penthouse: 0.3 };
 const CINEMA_CHANCE = { office: 0.18, flat: 0.25, condo: 0.25, hotel: 0.3, penthouse: 0.4 };
 
 export function elapsedTrafficTicks(elapsedMs, speed, maxTicks = Infinity) {
@@ -268,6 +270,12 @@ function buildPlan(t, p) {
     const start = show - between(t, 0, 15);
     legs.push({ at: minutes(start), floor, x }, { at: minutes(start + 15 + 120), ...(p.kind === 'office' ? out : home) });
   }
+  const clubs = t.venues.filter(v => v.kind === 'club');
+  if (clubs.length && random(t) < (CLUB_CHANCE[p.kind] ?? 0)) {
+    const { floor, x } = clubs[Math.floor(random(t) * clubs.length)];
+    const start = between(t, 20 * 60 + 30, 22 * 60);
+    legs.push({ at: minutes(start), floor, x }, { at: minutes(start + between(t, 90, 120)), ...(p.kind === 'office' ? out : home) });
+  }
   if (p.kind === 'office') {
     if (weekend) {
       if (random(t) < 0.1) {                          // gelegentlich Überstunden am Wochenende
@@ -324,6 +332,9 @@ function buildPlan(t, p) {
   } else if (p.kind === 'cinema') {
     add(660, 720, home);                              // Personal ab 11:00
     add(1350, 1410, out);                             // nach der letzten Vorstellung
+  } else if (p.kind === 'club') {
+    add(1170, 1230, home);                            // Personal ab 19:30
+    add(1400, 1430, out);                             // Feierabend 23:20–23:50
   } else if (p.kind === 'restaurant') {
     add(630, 690, home);                              // Personal ab 10:30
     add(1320, 1380, out);                             // Feierabend 22:00–23:00

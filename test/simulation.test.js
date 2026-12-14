@@ -160,7 +160,7 @@ test('Restaurant und Hotel werden erst durch spätere Stadtziele frei und nennen
   assert.match(buildRoom(state, 'hotel', 3, 0), new RegExp(GOALS[2].title));
   assert.deepEqual(unlockedBy(1), ['Café', 'Eigentumswohnung']);
   assert.deepEqual(unlockedBy(2), ['Restaurant']);
-  assert.deepEqual(unlockedBy(3), ['Hotel', 'Sicherheit', 'Hausmeister']);
+  assert.deepEqual(unlockedBy(3), ['Hotel', 'Sicherheit', 'Hausmeister', 'Nachtclub']);
   state.milestone = 2;
   assert.equal(buildRoom(state, 'restaurant', 3, 0), '');
   assert.ok(buildRoom(state, 'hotel', 3, 6));
