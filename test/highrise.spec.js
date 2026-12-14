@@ -687,6 +687,14 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
       if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', JSON.stringify(game)); }
     }, saved);
     await page.goto('./');
+    const checkRoofAlignment = async () => {
+      const fixture = await page.locator('.roof-fixture').boundingBox();
+      const shaft = await page.locator('.floor .shaft').first().boundingBox();
+      const build = await page.locator('.roof-build').boundingBox();
+      expect(fixture.x + fixture.width / 2).toBeCloseTo(shaft.x + shaft.width / 2, 1);
+      expect(build.y + build.height).toBeLessThan(fixture.y);
+    };
+    await checkRoofAlignment();
     await openMobileBuild(page, 'Grundriss');
     await page.locator('#extend-west').tap();
     await page.locator('#extend-east').tap();
@@ -697,17 +705,20 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     const scene = await page.locator('.scene').boundingBox();
     expect(street.y).toBeCloseTo(firstBasement.y);
     expect(street.width).toBeCloseTo(scene.width);
+    await checkRoofAlignment();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
     await openMobileBuild(page, 'Grundriss');
     await page.locator('#move-shaft').tap();
     await page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, freies Feld' }).tap();
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Aufzug' })).toBeVisible();
+    await checkRoofAlignment();
     await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
     await page.getByRole('button', { name: /^Laden / }).tap();
     await page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, freies Feld' }).tap();
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, Laden' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Aufzug' })).toBeVisible();
+    await checkRoofAlignment();
     await page.getByLabel('Etage im Turm wählen').selectOption({ label: 'Untergeschoss 1' });
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, Laden' })).toBeInViewport();
   });

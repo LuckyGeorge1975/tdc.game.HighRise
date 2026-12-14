@@ -483,7 +483,9 @@ function drawTower() {
   const right = rightColumn(state);
   const shaftIndex = shaftColumn(state) - left;
   const columns = right - left;
-  grid.style.setProperty('--columns', columns);
+  const tower = grid.parentElement;
+  tower.style.setProperty('--columns', columns);
+  tower.style.setProperty('--shaft-column', shaftIndex + 1);
   grid.style.setProperty('--shaft-left', `${(shaftIndex + .09) / columns * 100}%`);
   grid.style.setProperty('--shaft-width', `${.83 / columns * 100}%`);
   viewport.style.setProperty('--extra-columns', columns - COLUMNS);
@@ -526,7 +528,6 @@ function drawTower() {
     }
     const shaft = document.createElement('div');
     shaft.className = 'shaft';
-    shaft.style.gridColumn = shaftIndex + 1;
     shaft.setAttribute('aria-hidden', 'true');
     row.append(shaft);
     if (floor !== 0) {
