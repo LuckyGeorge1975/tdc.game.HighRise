@@ -882,3 +882,30 @@ test('Nachtclub-Gäste und Personal sind abends vor Mitternacht im Club', () => 
   assert.ok(inClub > 0);
   assert.ok(nightGuests > 0);
 });
+
+test('Verkehrsstatistik speichert die größte Warteschlange je Tag mit Etage', () => {
+  const game = tower(5);
+  const traffic = createTraffic(game, { seed: 7, minute: 23 * 60 });
+  runTicks(traffic, TICKS_PER_HOUR);
+  assert.deepEqual(traffic.statistics.history, []);
+  let peak = null;
+  for (let i = 0; i < TICKS_PER_DAY - 1; i++) {
+    tick(traffic);
+    for (const [level, queue] of Object.entries(traffic.waiting)) {
+      const floor = Number(level);
+      if (queue.length > (peak?.waiting ?? 0) || (queue.length === peak?.waiting && floor < peak.floor)) {
+        peak = { floor, waiting: queue.length };
+      }
+    }
+  }
+  assert.ok(peak?.waiting > 0);
+  const { boardings, waitSum, giveUps } = traffic.day;
+  tick(traffic);
+  assert.deepEqual(traffic.statistics.history, [{ day: 1, boardings, waitSum, giveUps, peak }]);
+
+  runTicks(traffic, 7 * TICKS_PER_DAY);
+  game.hour = Math.floor(traffic.tick / TICKS_PER_HOUR);
+  const restored = restoreTraffic(game, JSON.parse(JSON.stringify(traffic)));
+  assert.deepEqual(restored.statistics, traffic.statistics);
+  assert.deepEqual(restored.statistics.history.map(entry => entry.day), [2, 3, 4, 5, 6, 7, 8]);
+});

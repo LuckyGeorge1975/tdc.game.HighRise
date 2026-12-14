@@ -7,6 +7,7 @@
 //
 // Zeit: 1 Tick = 10 Spielsekunden, 1 Tag = 8640 Ticks.
 import { SHAFT, ROOM_TYPES, allFloors, leftColumn, rightColumn, bottomFloor, shaftColumn, roomCenter, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
+import { captureQueuePeak, closeTrafficDay, newTrafficStats, restoreTrafficStats } from './statistics.js';
 
 export const TICKS_PER_MINUTE = 6;
 export const TICKS_PER_HOUR = 60 * TICKS_PER_MINUTE;
@@ -65,6 +66,7 @@ export function createTraffic(game, options = {}) {
     persons: [], venues: [], waiting: {},
     cars: [], strikes, events: [], visitAvg: {},
     day: freshDay(), lastDay: null,
+    statistics: newTrafficStats(minutes(minute), TICKS_PER_DAY),
   };
   setCars(t, t.config.cars, t.config.express);
   syncPopulation(t, game, true);
@@ -152,6 +154,7 @@ export function restoreTraffic(game, saved) {
   const restored = {
     ...saved, config: { ...DEFAULTS, cars: game.lift, express: game.express ?? 0 }, strikes: game.strikes,
     events: [], venues: [], shaft: shaftColumn(game),
+    statistics: restoreTrafficStats(saved.statistics, saved.tick, TICKS_PER_DAY, validFloor),
   };
   try {
     checkInvariants(restored);
@@ -648,6 +651,7 @@ export function tick(t) {
   t.tick++;
   if (dayTick(t) === 0) {
     endOfDay(t);
+    closeTrafficDay(t.statistics, t.tick / TICKS_PER_DAY - 1, t.day);
     t.lastDay = t.day;
     t.day = freshDay();
     scheduleService(t);
@@ -660,7 +664,13 @@ export function tick(t) {
   for (const p of t.persons) stepPerson(t, p);
   const owners = assignCalls(t);
   t.cars.forEach((car, index) => stepCar(t, car, index, owners));
-  t.day.queueMax = Math.max(t.day.queueMax, Object.values(t.waiting).reduce((n, q) => n + q.length, 0));
+  let waiting = 0;
+  for (const floor in t.waiting) {
+    const count = t.waiting[floor].length;
+    waiting += count;
+    captureQueuePeak(t.statistics, Number(floor), count);
+  }
+  t.day.queueMax = Math.max(t.day.queueMax, waiting);
 }
 
 export function runTicks(t, count) {

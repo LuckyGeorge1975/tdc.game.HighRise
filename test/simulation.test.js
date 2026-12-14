@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
+  COLUMNS, FLOOR_COST, SHAFT_MOVE_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
   upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
@@ -830,7 +830,8 @@ test('Bankkredit: Bargeld sofort, Tagesraten um Mitternacht, Sondertilgung, nur 
 });
 
 test('Werbekampagne: kostet Geld, steigert Publikumsmieten 48 Stunden, nur eine gleichzeitig', () => {
-  const state = { ...newGame(), floors: [[{ type: 'shop', start: 0 }, { type: 'cafe', start: 4 }], []], cash: 20000, satisfaction: 80 };
+  const state = { ...newGame(), cash: 20000, satisfaction: 80 };
+  state.floors[2].push({ type: 'shop', start: 0 });
   const base = hourlyNet(state);
   assert.equal(startAd(state), '');
   assert.equal(state.cash, 20000 - AD_COST);
@@ -838,10 +839,42 @@ test('Werbekampagne: kostet Geld, steigert Publikumsmieten 48 Stunden, nur eine 
   assert.ok(hourlyNet(state) > base);
   assert.match(startAd(state), /läuft noch/);
   for (let i = 0; i < AD_HOURS; i++) advanceHour(state);
+  assert.ok(adActive(state)); // Die Stunde mit der letzten geförderten Buchung läuft noch.
+  advanceHour(state);
   assert.ok(!adActive(state));
   assert.ok(state.history.some(item => /ausgelaufen/.test(item.message)));
-  const poor = { ...newGame(), floors: [[{ type: 'shop', start: 0 }]], cash: 100 };
+  const poor = { ...state, cash: 100 };
   assert.match(startAd(poor), /Budget/);
   assert.match(startAd({ ...newGame(), cash: 99999 }), /lohnt keine Werbung/);
   assert.ok(AD_FACTOR > 1);
+});
+
+test('Finanzstatistik trennt Betrieb, Bau und Finanzierung und behält sieben volle Tage', () => {
+  let state = { ...newGame(), hour: 23, milestone: GOALS.length, dayEvents: false };
+  state.floors[2].push({ type: 'shop', start: 0 });
+  advanceHour(state);
+  assert.deepEqual(state.financeStats.history, []);
+  const openingCash = state.cash;
+  assert.equal(takeLoan(state), '');
+  assert.equal(startAd(state), '');
+  assert.equal(buildFloor(state), '');
+  assert.equal(buildRoom(state, 'office', 3, 0), '');
+  assert.equal(demolishRoom(state, 3, 0), '');
+  assert.equal(undoDemolition(state), '');
+  assert.equal(moveShaft(state, 4), '');
+  state = loadGame(JSON.stringify(state));
+  for (let h = 0; h < 24; h++) advanceHour(state);
+  const first = state.financeStats.history[0];
+  assert.equal(first.day, 1);
+  assert.equal(first.construction, -FLOOR_COST - ROOM_TYPES.office.cost - SHAFT_MOVE_COST);
+  assert.equal(first.cashChange - first.construction - first.operating, LOAN_AMOUNT - AD_COST);
+  assert.equal(state.cash - openingCash, first.cashChange - LOAN_INSTALLMENT);
+  for (let h = 0; h < 24; h++) advanceHour(state);
+  const next = state.financeStats.history[1];
+  assert.equal(next.cashChange - next.operating - next.construction, -LOAN_INSTALLMENT);
+
+  for (let h = 0; h < 24 * 7; h++) advanceHour(state);
+  const restored = loadGame(JSON.stringify(state));
+  assert.deepEqual(restored.financeStats, state.financeStats);
+  assert.deepEqual(restored.financeStats.history.map(entry => entry.day), [3, 4, 5, 6, 7, 8, 9]);
 });
