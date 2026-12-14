@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -159,7 +159,7 @@ test('Restaurant und Hotel werden erst durch spätere Stadtziele frei und nennen
   assert.match(buildRoom(state, 'restaurant', 3, 0), new RegExp(GOALS[1].title));
   assert.match(buildRoom(state, 'hotel', 3, 0), new RegExp(GOALS[2].title));
   assert.deepEqual(unlockedBy(1), ['Café', 'Eigentumswohnung']);
-  assert.deepEqual(unlockedBy(2), ['Restaurant']);
+  assert.deepEqual(unlockedBy(2), ['Restaurant', 'Tiefgarage']);
   assert.deepEqual(unlockedBy(3), ['Hotel', 'Sicherheit', 'Hausmeister', 'Nachtclub']);
   state.milestone = 2;
   assert.equal(buildRoom(state, 'restaurant', 3, 0), '');
@@ -757,4 +757,27 @@ test('Lärm: Nachtclub senkt die Miete empfindlicher Räume auf den Nachbaretage
   assert.equal(digBasement(cellar), '');
   assert.equal(buildRoom(cellar, 'club', -1, 7), '');
   assert.deepEqual([...noisyFloors(cellar)].sort((a, b) => a - b), [-2, -1, 0]);
+});
+
+test('Tiefgarage: nur im Untergeschoss, steigert Büro-, Hotel- und Penthausmieten (höchstens dreimal)', () => {
+  const state = emptyGame();
+  state.cash = 1e7;
+  state.milestone = 5;
+  state.dayEvents = false;
+  while (state.floors.length < 3) buildFloor(state);
+  assert.match(buildRoom(state, 'parking', 1, 0), /Untergeschoss/);
+  assert.equal(digBasement(state), '');
+  assert.equal(buildRoom(state, 'office', 1, 0), '');
+  assert.equal(buildRoom(state, 'flat', 1, 7), '');
+  const before = Object.fromEntries(roomEconomy(state).map(e => [e.room.type, e.rawRent]));
+  assert.equal(parkingFactor(state), 1);
+  assert.equal(buildRoom(state, 'parking', -1, 6), '');
+  assert.equal(parkingFactor(state), 1 + PARKING_BONUS);
+  const after = Object.fromEntries(roomEconomy(state).map(e => [e.room.type, e.rawRent]));
+  assert.ok(Math.abs(after.office - before.office * (1 + PARKING_BONUS)) < 1e-9);
+  assert.equal(after.flat, before.flat);
+  assert.deepEqual(loadGame(JSON.stringify(state)), state);
+  const bad = structuredClone(state);
+  bad.floors[1].push({ type: 'parking', start: 3 });
+  assert.deepEqual(loadGame(JSON.stringify(bad)), emptyGame());
 });
