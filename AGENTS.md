@@ -118,3 +118,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Tiefgarage
 
 - `parking` (8000 €, 4 breit, 30 €/h, 1 Personal, ab Stadtziel 2, `basementOnly`): nur in Untergeschossen. Jede (max. 3 zählen) steigert Büro-, Hotel- und Penthausmieten um 4 % (`parkingFactor` in `roomEconomy`). Sprite `room-parking.png` vorerst Platzhalter-Kopie. `loadGame` verwirft Tiefgaragen über der Erde.
+
+## Tagesbilanz
+
+- Um Mitternacht meldet das Spiel „Tagesbilanz: ±X € gegenüber gestern“ (Kassenänderung seit dem letzten Mitternachtsstand `state.dayStartCash`; `state.lastDayNet` hält den Wert für eine spätere Anzeige, z. B. im HUD). Beide Felder sind optional und werden in `loadGame` validiert.
