@@ -106,6 +106,8 @@ export const GOALS = [
 ];
 
 // Räume, die mit dem Abschluss des angegebenen Ziels (Anzahl erreichter Ziele) frei werden.
+export const roomUnlocked = (state, type) => state.milestone + 1 >= ROOM_TYPES[type].available;
+
 export function unlockedBy(milestone) {
   return Object.values(ROOM_TYPES).filter(room => room.available === milestone + 1).map(room => room.name);
 }
@@ -153,7 +155,7 @@ export function roomAt(state, floor, column) {
 export function roomProblem(state, type, floor, column) {
   if (!Object.hasOwn(ROOM_TYPES, type) || !Number.isInteger(column) || !Number.isInteger(floor)) return 'Wähle einen gültigen Bauplatz.';
   const room = ROOM_TYPES[type];
-  if (state.milestone + 1 < room.available) return `Schließe zuerst das Stadtziel „${GOALS[room.available - 2].title}“ ab.`;
+  if (!roomUnlocked(state, type)) return `Schließe zuerst das Stadtziel „${GOALS[room.available - 2].title}“ ab.`;
   if (room.minFloor && floor < room.minFloor) return `${room.name}s gibt es erst ab Etage ${room.minFloor}.`;
   if (room.basementOnly && floor >= 0) return `${room.name}n gehören ins Untergeschoss.`;
   if (floor < 0 && !BASEMENT_TYPES.includes(type)) return 'Im Untergeschoss sind Handel, Gastronomie, Kino und Service möglich.';
@@ -306,6 +308,17 @@ export const DAY_EVENTS = [
   { id: 'wedding-season', title: 'Hochzeitssaison', text: 'Hotels, Restaurants und Penthäuser feiern mit (+30 % Miete).', factor: { hotel: 1.3, restaurant: 1.3, penthouse: 1.3 } },
   { id: 'housing-boom', title: 'Wohnungsmangel', text: 'Wohnungen sind gefragt (+25 % Miete).', factor: { flat: 1.25 } },
 ];
+const FIRE_EVENT = { title: 'Feuer im Turm', text: 'Sicherheitszentralen dienen als Brandwache und mindern den Schaden.', requiresRoom: 'security' };
+const BURGLARY_EVENT = { title: 'Einbrüche', text: 'Sicherheitszentralen schützen Büros, Läden und weitere Gewerberäume.', requiresRoom: 'security' };
+const VIP_EVENT = { title: 'VIP-Besuch', text: 'Ab zwei Sternen können VIPs in Hotels oder Penthäusern übernachten. Zufriedene VIPs bringen einen Bonus.', requiresRoom: 'hotel' };
+
+export function unlockedEventsBy(milestone) {
+  const events = DAY_EVENTS.filter(event =>
+    Math.min(...Object.keys(event.factor).map(type => ROOM_TYPES[type].available)) === milestone + 1);
+  return events.concat([BURGLARY_EVENT, FIRE_EVENT, VIP_EVENT].filter(event => ROOM_TYPES[event.requiresRoom].available === milestone + 1));
+}
+
+const eventEnabled = (state, event) => state.dayEvents !== false && roomUnlocked(state, event.requiresRoom);
 const dayHash = day => {
   let z = Math.imul(day + 1, 0x9e3779b1) >>> 0;
   z = Math.imul(z ^ (z >>> 15), 0x85ebca6b) >>> 0;
@@ -319,7 +332,7 @@ export function dayEvent(state, day = Math.floor(state.hour / 24)) {
   if (hash % 100 >= 33) return null;
   const event = DAY_EVENTS[Math.floor(hash / 100) % DAY_EVENTS.length];
   const types = new Set(allRooms(state).map(room => room.type));
-  return Object.keys(event.factor).some(type => types.has(type)) ? event : null;
+  return Object.keys(event.factor).some(type => types.has(type) && roomUnlocked(state, type)) ? event : null;
 }
 
 // Brände: An etwa jedem 16. Tag (ab Tag 6, ab 4 Etagen) brennt es irgendwo im Turm. Der Schaden wächst mit der Zahl der Räume;
@@ -327,7 +340,7 @@ export function dayEvent(state, day = Math.floor(state.hour / 24)) {
 export const FIRE_LOSS_PER_ROOM = 350;
 export const FIRE_MAX_LOSS = 12000;
 export function fire(state, day = Math.floor(state.hour / 24)) {
-  if (state.dayEvents === false || day < 6 || state.floors.length < 4 || dayHash(day * 13 + 5) % 100 >= 6) return null;
+  if (!eventEnabled(state, FIRE_EVENT) || day < 6 || state.floors.length < 4 || dayHash(day * 13 + 5) % 100 >= 6) return null;
   const rooms = allRooms(state).length;
   if (!rooms) return null;
   const damage = Math.min(FIRE_MAX_LOSS, rooms * FIRE_LOSS_PER_ROOM);
@@ -418,7 +431,7 @@ export function vipPotentialBonus(state) {
   return Math.min(VIP_MAX_BONUS, allRooms(state).reduce((sum, room) => sum + (VIP_BONUS_PER_ROOM[room.type] ?? 0), 0));
 }
 export function vipVisit(state, day = Math.floor(state.hour / 24)) {
-  if (state.dayEvents === false || day < 5 || dayHash(day * 17 + 3) % 100 >= 8 || starRating(state) < VIP_MIN_STARS) return null;
+  if (!eventEnabled(state, VIP_EVENT) || day < 5 || dayHash(day * 17 + 3) % 100 >= 8 || starRating(state) < VIP_MIN_STARS) return null;
   const bonus = vipPotentialBonus(state);
   if (!bonus) return null;
   return state.satisfaction >= VIP_MIN_SATISFACTION ? { success: true, bonus } : { success: false, bonus: 0 };
@@ -436,7 +449,7 @@ export function securityCoverage(state) {
 }
 // Schaden eines Einbruchs an diesem Tag (0 = kein Einbruch) und ob er verhindert wurde.
 export function burglary(state, day = Math.floor(state.hour / 24)) {
-  if (state.dayEvents === false || day < 3 || dayHash(day * 31 + 7) % 100 >= 10) return null;
+  if (!eventEnabled(state, BURGLARY_EVENT) || day < 3 || dayHash(day * 31 + 7) % 100 >= 10) return null;
   const targets = allRooms(state).filter(room => BURGLARY_TARGETS.includes(room.type)).length;
   if (!targets) return null;
   const damage = Math.min(BURGLARY_MAX_LOSS, targets * BURGLARY_LOSS_PER_ROOM);
@@ -655,6 +668,7 @@ export function loadGame(raw, fallback = newGame) {
     }
     saved.express ??= 0;
     saved.dayEvents ??= true;
+    if (saved.pendingGoal !== saved.milestone || saved.milestone === 0) delete saved.pendingGoal;
     saved.condoSales ??= 0;
     if (!(Number.isSafeInteger(saved.loan) && saved.loan >= 0 && saved.loan <= LOAN_AMOUNT * (1 + LOAN_FEE))) delete saved.loan;
     if (!Number.isSafeInteger(saved.taxBase)) delete saved.taxBase;
