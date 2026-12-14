@@ -830,7 +830,8 @@ test('Bankkredit: Bargeld sofort, Tagesraten um Mitternacht, Sondertilgung, nur 
 });
 
 test('Werbekampagne: kostet Geld, steigert Publikumsmieten 48 Stunden, nur eine gleichzeitig', () => {
-  const state = { ...newGame(), floors: [[{ type: 'shop', start: 0 }, { type: 'cafe', start: 4 }], []], cash: 20000, satisfaction: 80 };
+  const state = { ...newGame(), cash: 20000, satisfaction: 80 };
+  state.floors[2].push({ type: 'shop', start: 0 });
   const base = hourlyNet(state);
   assert.equal(startAd(state), '');
   assert.equal(state.cash, 20000 - AD_COST);
@@ -838,9 +839,11 @@ test('Werbekampagne: kostet Geld, steigert Publikumsmieten 48 Stunden, nur eine 
   assert.ok(hourlyNet(state) > base);
   assert.match(startAd(state), /läuft noch/);
   for (let i = 0; i < AD_HOURS; i++) advanceHour(state);
+  assert.ok(adActive(state)); // Die Stunde mit der letzten geförderten Buchung läuft noch.
+  advanceHour(state);
   assert.ok(!adActive(state));
   assert.ok(state.history.some(item => /ausgelaufen/.test(item.message)));
-  const poor = { ...newGame(), floors: [[{ type: 'shop', start: 0 }]], cash: 100 };
+  const poor = { ...state, cash: 100 };
   assert.match(startAd(poor), /Budget/);
   assert.match(startAd({ ...newGame(), cash: 99999 }), /lohnt keine Werbung/);
   assert.ok(AD_FACTOR > 1);
