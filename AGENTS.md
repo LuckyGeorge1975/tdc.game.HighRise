@@ -106,3 +106,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Dispo
 
 - Negative Kasse kostet täglich um Mitternacht 3 % Zinsen auf die Schulden (`overdraftInterest`), Meldung im Verlauf. Gegenmaßnahme für den Spieler: Einnahmen steigern bzw. Räume abreißen.
+
+## Nachtclub
+
+- `club` (11000 €, 3 breit, 75 €/h, 3 Personal, 40 Besucher/Tag als Referenz, ab Stadtziel 3, auch im Untergeschoss). Gäste (Büro 10 %, Wohnung/Eigentum 20 %, Hotel 25 %, Penthouse 30 %) kommen 20:30–22:00 für 1,5–2 h; Personal 19:30–23:50. Einnahmen wie bei Läden über Besuche (`visitors`). Sprite `room-club.png` ist vorerst eine Kopie des Kinobilds, Icon `club` neu.

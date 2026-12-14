@@ -855,3 +855,30 @@ test('Penthaus-Bewohner essen im Haus und gehen ins Kino', () => {
   }
   assert.ok(reached.has(2) || reached.has(3), [...reached].join());
 });
+
+test('Nachtclub-Gäste und Personal sind abends vor Mitternacht im Club', () => {
+  const game = newGame();
+  game.cash = 1e9;
+  game.milestone = 5;
+  game.floors = Array.from({ length: 4 }, () => []);
+  buildRoom(game, 'office', 3, 0);
+  buildRoom(game, 'flat', 3, 7);
+  buildRoom(game, 'club', 1, 0);
+  const traffic = createTraffic(game, { seed: 11, cars: 1 });
+  const staff = traffic.persons.filter(p => p.kind === 'club');
+  assert.equal(staff.length, 3);
+  let inClub = 0;
+  let nightGuests = 0;
+  for (let i = 0; i < 5 * TICKS_PER_DAY; i++) {
+    tick(traffic);
+    const minute = Math.floor((traffic.tick % TICKS_PER_DAY) / TICKS_PER_MINUTE);
+    if (i % 20 === 0) {
+      if (staff.some(p => p.state === 'idle' && p.floor === 1)) inClub++;
+      if (minute > 1435 || minute < 5) assert.ok(staff.every(p => p.floor === 0 || p.state === 'away'));
+      nightGuests += traffic.persons.filter(p => p.kind !== 'club' && p.floor === 1 && p.state === 'idle').length;
+    }
+    if (i % 500 === 0) checkInvariants(traffic);
+  }
+  assert.ok(inClub > 0);
+  assert.ok(nightGuests > 0);
+});

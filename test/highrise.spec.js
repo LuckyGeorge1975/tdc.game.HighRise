@@ -103,7 +103,7 @@ test('Das Grafikset enthält alle Raum- und Turmbilder und einen Platzhalter', a
   const floors = [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 6 }, { type: 'cafe', start: 10 }],
     [{ type: 'shop', start: 0 }, { type: 'restaurant', start: 6 }, { type: 'security', start: 10 }],
     [{ type: 'hotel', start: 0 }, { type: 'condo', start: 6 }, { type: 'housekeeping', start: 10 }],
-    [{ type: 'cinema', start: 6 }], [], [], [], [], [], [{ type: 'penthouse', start: 0 }]];
+    [{ type: 'cinema', start: 6 }, { type: 'club', start: 0 }], [], [], [], [], [{ type: 'penthouse', start: 0 }]];
   const saved = { ...newGame(), floors, express: 1, milestone: GOALS.length, speed: 0 };
   await page.addInitScript(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), saved);
   await page.goto('./?grafik=linie-farbe');
