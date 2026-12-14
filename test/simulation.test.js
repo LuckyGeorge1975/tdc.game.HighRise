@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, SHAFT_MOVE_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, unlockedEventsBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, importGame, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  buildBoulevard, buildTerrace, boulevardLevel, boulevardFactor, BOULEVARD_COSTS, TERRACE_COST, TERRACE_MIN_FLOORS, TERRACE_INCOME, TERRACE_UPKEEP, decorationMood, upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, unlockedEventsBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, importGame, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -936,6 +936,33 @@ test('Spielstand-Import: gültige Texte werden geladen, Unsinn wird abgelehnt', 
   assert.equal(importGame(JSON.stringify({ ...state, floors: 'x' })), null);
   assert.equal(importGame(JSON.stringify({ ...state, version: 2 })), null);
   assert.equal(importGame(null), null);
+});
+
+test('Boulevard und Dachterrasse: Kosten, Mieten, Zufriedenheit, Speicherstand', () => {
+  const state = { ...newGame(), cash: 100000, floors: [[], [{ type: 'shop', start: 0 }, { type: 'office', start: 6 }, { type: 'office', start: 9 }]], satisfaction: 80 };
+  const base = hourlyNet(state);
+  assert.equal(buildBoulevard(state), '');
+  assert.equal(state.cash, 100000 - BOULEVARD_COSTS[0]);
+  assert.equal(boulevardLevel(state), 1);
+  assert.ok(hourlyNet(state) > base);
+  assert.equal(decorationMood(state), 1);
+  buildBoulevard(state); buildBoulevard(state);
+  assert.match(buildBoulevard(state), /voll ausgebaut/);
+  assert.ok(Math.abs(boulevardFactor(state) - 1.18) < 1e-9);
+  assert.match(buildTerrace(state), new RegExp(`${TERRACE_MIN_FLOORS} Etagen`));
+  while (state.floors.length - 1 < TERRACE_MIN_FLOORS) state.floors.push([]);
+  const before = hourlyNet(state);
+  const cash = state.cash;
+  assert.equal(buildTerrace(state), '');
+  assert.equal(state.cash, cash - TERRACE_COST);
+  assert.equal(hourlyNet(state), before + TERRACE_INCOME - TERRACE_UPKEEP);
+  assert.equal(decorationMood(state), 5);
+  assert.match(buildTerrace(state), /bereits/);
+  const loaded = loadGame(JSON.stringify(state));
+  assert.equal(loaded.boulevard, 3);
+  assert.equal(loaded.terrace, true);
+  assert.equal(loadGame(JSON.stringify({ ...newGame(), boulevard: 9, terrace: 'ja' })).boulevard, undefined);
+  assert.equal(boulevardLevel(newGame()), 0);
 });
 
 test('Feuer und Einbrüche beginnen erst mit verfügbarer Sicherheitszentrale', () => {

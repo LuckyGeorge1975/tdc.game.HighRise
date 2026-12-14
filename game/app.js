@@ -20,7 +20,7 @@ import {
   PARKING_BONUS, PARKING_MAX,
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
-  starRating, STAR_BONUS, takeLoan, repayLoan, importGame, LOAN_AMOUNT, LOAN_INSTALLMENT, startAd, toggleInsurance, insurancePremium, RENT_POLICIES, rentPolicy, cycleRentPolicy, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
+  starRating, STAR_BONUS, takeLoan, repayLoan, importGame, LOAN_AMOUNT, LOAN_INSTALLMENT, startAd, boulevardLevel, BOULEVARD_COSTS, buildBoulevard, buildTerrace, TERRACE_COST, TERRACE_MIN_FLOORS, terraceNet, toggleInsurance, insurancePremium, RENT_POLICIES, rentPolicy, cycleRentPolicy, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
   overdraftInterest, OVERDRAFT_DAILY_RATE, vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
 } from './simulation.js';
 import {
@@ -280,6 +280,17 @@ function updateTools() {
   byId('insurance-build').setAttribute('aria-pressed', String(Boolean(state.insured)));
   byId('insurance-price').textContent = state.insured ? 'Aktiv' : 'Aus';
   byId('insurance-label').textContent = state.insured ? `${money(insurancePremium(state))}/Std., deckt 60 % Schäden` : 'Deckt 60 % bei Feuer und Einbruch';
+  const bLevel = boulevardLevel(state);
+  const bFull = bLevel >= BOULEVARD_COSTS.length;
+  byId('boulevard-build').disabled = bFull;
+  byId('boulevard-build').classList.toggle('over-budget', !bFull && state.cash < BOULEVARD_COSTS[bLevel]);
+  byId('boulevard-label').textContent = bFull ? 'Voll ausgebaut' : `Stufe ${bLevel + 1}: +6 % Gastro und Handel`;
+  byId('boulevard-price').textContent = bFull ? 'Voll' : money(BOULEVARD_COSTS[bLevel]);
+  const tooLow = state.floors.length - 1 < TERRACE_MIN_FLOORS;
+  byId('terrace-build').disabled = Boolean(state.terrace) || tooLow;
+  byId('terrace-build').classList.toggle('over-budget', !state.terrace && !tooLow && state.cash < TERRACE_COST);
+  byId('terrace-label').textContent = state.terrace ? `+${money(terraceNet(state))}/Std., besserer Ruf` : tooLow ? `Ab ${TERRACE_MIN_FLOORS} Etagen` : 'Eintritt und besserer Ruf';
+  byId('terrace-price').textContent = state.terrace ? 'Offen' : money(TERRACE_COST);
   const adLeft = (state.adUntil ?? 0) - state.hour;
   byId('ad-build').disabled = adLeft > 0 || state.cash < AD_COST;
   byId('ad-build').classList.toggle('over-budget', adLeft <= 0 && state.cash < AD_COST);
@@ -499,14 +510,15 @@ function drawTower() {
     row.dataset.floorLevel = floor;
     row.classList.toggle('ground-floor', floor === 0);
     row.classList.toggle('basement', floor < 0);
+    row.classList.toggle('terrace', Boolean(state.terrace) && floor === state.floors.length - 1);
     const number = document.createElement('span');
     number.className = 'floor-number';
     number.textContent = floor === 0 ? 'EG' : floor < 0 ? `U${-floor}` : String(floor).padStart(2, '0');
     row.append(number);
     if (floor === 0) {
       const lobby = document.createElement('div');
-      lobby.className = 'lobby';
-      lobby.innerHTML = '<span>EMPFANG</span>';
+      lobby.className = `lobby boulevard-${boulevardLevel(state)}`;
+      lobby.innerHTML = `<span>EMPFANG${boulevardLevel(state) ? ' · BOULEVARD' : ''}</span>`;
       row.append(lobby);
     } else {
       if (row.classList.contains('sky')) {
@@ -930,6 +942,14 @@ byId('rent-policy').addEventListener('click', () => {
 byId('insurance-build').addEventListener('click', () => {
   toggleInsurance(state);
   finishAction('', state.insured ? 'Versicherung abgeschlossen.' : 'Versicherung gekündigt.');
+});
+byId('boulevard-build').addEventListener('click', () => {
+  if (!finishAction(buildBoulevard(state), 'Boulevard ausgebaut.')) byId('message').scrollIntoView({ block: 'nearest' });
+  else drawTower();
+});
+byId('terrace-build').addEventListener('click', () => {
+  if (!finishAction(buildTerrace(state), 'Dachterrasse eröffnet.')) byId('message').scrollIntoView({ block: 'nearest' });
+  else drawTower();
 });
 byId('lift-build').addEventListener('click', () => {
   if (finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) workspace.closeBuild();
