@@ -134,3 +134,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Mietpolitik
 
 - `cycleRentPolicy` (Button „Mietpolitik“ im Ausbau-Panel, wechselt niedrig → normal → hoch): Miete ×0,85 / ×1 / ×1,2 in `roomEconomy`, Ziel-Zufriedenheit in `advanceHour` +8 / 0 / −15. `state.rentPolicy` (optional, validiert).
+
+## Versicherung
+
+- `toggleInsurance` (Button „Versicherung“ im Ausbau-Panel): Prämie 5 € + 0,70 € je Raum und Stunde (in `hourlyNet`), dafür trägt die Versicherung 60 % der Schäden aus Feuer und Einbruch (`insuredLoss`, angewendet in `advanceHour`). `state.insured` (optional, validiert).

@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, SHAFT_MOVE_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -895,4 +895,19 @@ test('Finanzstatistik trennt Betrieb, Bau und Finanzierung und behält sieben vo
   const restored = loadGame(JSON.stringify(state));
   assert.deepEqual(restored.financeStats, state.financeStats);
   assert.deepEqual(restored.financeStats.history.map(entry => entry.day), [3, 4, 5, 6, 7, 8, 9]);
+});
+
+test('Versicherung: laufende Prämie, übernimmt 60 % von Feuer- und Einbruchschäden', () => {
+  const state = { ...newGame(), floors: [[], [{ type: 'office', start: 0 }, { type: 'office', start: 6 }]], cash: 50000 };
+  const base = hourlyNet(state);
+  assert.equal(insurancePremium(state), 0);
+  assert.equal(insuredLoss(state, 1000), 1000);
+  toggleInsurance(state);
+  assert.ok(state.insured);
+  assert.equal(insurancePremium(state), 6);
+  assert.equal(hourlyNet(state), base - 6);
+  assert.equal(insuredLoss(state, 1000), 1000 - 1000 * INSURANCE_COVER);
+  assert.equal(loadGame(JSON.stringify(state)).insured, true);
+  toggleInsurance(state);
+  assert.equal(insurancePremium(state), 0);
 });
