@@ -354,6 +354,22 @@ export function repayLoan(state) {
   return '';
 }
 
+// Werbekampagne: Für 4000 € steigert sie 48 Stunden lang die Mieten publikumsabhängiger Räume um 20 %. Es läuft nur eine Kampagne.
+export const AD_COST = 4000;
+export const AD_HOURS = 48;
+export const AD_FACTOR = 1.2;
+export const AD_TYPES = ['shop', 'cafe', 'restaurant', 'cinema', 'hotel', 'club'];
+export const adActive = state => (state.adUntil ?? 0) > state.hour;
+export function startAd(state) {
+  if (adActive(state)) return 'Die Werbekampagne läuft noch.';
+  if (!allRooms(state).some(room => AD_TYPES.includes(room.type))) return 'Ohne Läden, Gastronomie, Kino, Hotel oder Club lohnt keine Werbung.';
+  if (state.cash < AD_COST) return 'Das Budget reicht nicht für die Werbekampagne.';
+  state.cash -= AD_COST;
+  state.adUntil = state.hour + AD_HOURS + 1;
+  appendEvent(state, `Werbekampagne gestartet: −${AD_COST.toLocaleString('de-DE')} €, ${AD_HOURS} Stunden lang +20 % Miete bei Publikumsräumen.`);
+  return '';
+}
+
 // Dispo: Rutscht die Kasse ins Minus (z. B. durch Unterhalt), berechnet die Bank täglich Zinsen auf die Schulden.
 export const OVERDRAFT_DAILY_RATE = 0.03;
 export const overdraftInterest = cash => cash < 0 ? Math.max(1, Math.round(-cash * OVERDRAFT_DAILY_RATE)) : 0;
@@ -422,6 +438,7 @@ export function roomEconomy(state, reliability = 1, venueFill) {
   const reputation = 0.55 + state.satisfaction / 200;
   const noisy = noisyFloors(state);
   const parking = parkingFactor(state);
+  const ad = adActive(state);
   return allFloors(state).flatMap(([floor, rooms]) => rooms.map(room => {
     const info = ROOM_TYPES[room.type];
     const measured = info.visitors ? venueFill?.[venueKey(floor, room)] : undefined;
@@ -429,6 +446,7 @@ export function roomEconomy(state, reliability = 1, venueFill) {
       (event?.factor[room.type] ?? 1) * (room.type === 'penthouse' ? penthouseFactor(state.satisfaction) : 1) *
       (room.type === 'hotel' ? hotelService : 1) * (PARKING_BENEFICIARIES.includes(room.type) ? parking : 1) *
       (noisy.has(floor) && NOISE_SENSITIVE.includes(room.type) ? NOISE_FACTOR : 1) *
+      (ad && AD_TYPES.includes(room.type) ? AD_FACTOR : 1) *
       (info.visitors ? measured ?? demand : 1);
     const upkeep = info.upkeep ?? 0;
     return { floor, room, rawRent, upkeep, noisy: noisy.has(floor) && NOISE_SENSITIVE.includes(room.type), net: rawRent * reliability * reputation - upkeep,
@@ -483,6 +501,7 @@ export function advanceHour(state, live, options = {}) {
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
   const net = hourlyNet(state, live?.reliability, live?.venueFill);
+  if (state.adUntil === state.hour) appendEvent(state, 'Die Werbekampagne ist ausgelaufen.');
   const stars = starRating(state);
   state.cash += adjustedHourlyNet(net, stars, multiplier);
   if (stars > (state.stars ?? 0)) appendEvent(state, `${'★'.repeat(stars)} Dein Turm hat jetzt ${stars} ${stars === 1 ? 'Stern' : 'Sterne'}: +${Math.round(STAR_BONUS * stars * 100)} % Ertrag.`);
@@ -586,6 +605,7 @@ export function loadGame(raw) {
     saved.dayEvents ??= true;
     saved.condoSales ??= 0;
     if (!(Number.isSafeInteger(saved.loan) && saved.loan >= 0 && saved.loan <= LOAN_AMOUNT * (1 + LOAN_FEE))) delete saved.loan;
+    if (!(Number.isSafeInteger(saved.adUntil) && saved.adUntil >= 0)) delete saved.adUntil;
     for (const key of ['dayStartCash', 'lastDayNet']) if (!Number.isSafeInteger(saved[key])) delete saved[key];
     saved.stars = Number.isInteger(saved.stars) && saved.stars >= 0 && saved.stars <= STAR_LEVELS.length ? saved.stars : 0;
     const blaze = saved.lastFire;

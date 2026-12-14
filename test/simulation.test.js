@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -827,4 +827,21 @@ test('Bankkredit: Bargeld sofort, Tagesraten um Mitternacht, Sondertilgung, nur 
   advanceHour(state);
   assert.equal(state.loan, 0);
   assert.ok(state.history.some(event => event.message.startsWith('Letzte Kreditrate')));
+});
+
+test('Werbekampagne: kostet Geld, steigert Publikumsmieten 48 Stunden, nur eine gleichzeitig', () => {
+  const state = { ...newGame(), floors: [[{ type: 'shop', start: 0 }, { type: 'cafe', start: 4 }], []], cash: 20000, satisfaction: 80 };
+  const base = hourlyNet(state);
+  assert.equal(startAd(state), '');
+  assert.equal(state.cash, 20000 - AD_COST);
+  assert.ok(adActive(state));
+  assert.ok(hourlyNet(state) > base);
+  assert.match(startAd(state), /läuft noch/);
+  for (let i = 0; i < AD_HOURS; i++) advanceHour(state);
+  assert.ok(!adActive(state));
+  assert.ok(state.history.some(item => /ausgelaufen/.test(item.message)));
+  const poor = { ...newGame(), floors: [[{ type: 'shop', start: 0 }]], cash: 100 };
+  assert.match(startAd(poor), /Budget/);
+  assert.match(startAd({ ...newGame(), cash: 99999 }), /lohnt keine Werbung/);
+  assert.ok(AD_FACTOR > 1);
 });

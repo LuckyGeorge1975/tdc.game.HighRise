@@ -16,7 +16,7 @@ import {
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
-  starRating, STAR_BONUS, takeLoan, repayLoan, LOAN_AMOUNT, LOAN_INSTALLMENT, STAR_LEVELS, adjustedHourlyNet,
+  starRating, STAR_BONUS, takeLoan, repayLoan, LOAN_AMOUNT, LOAN_INSTALLMENT, startAd, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
   overdraftInterest, OVERDRAFT_DAILY_RATE, vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
 } from './simulation.js';
 import {
@@ -243,6 +243,11 @@ function updateTools() {
   byId('loan-build').classList.toggle('over-budget', debt > 0 && state.cash < debt);
   byId('loan-label').textContent = debt ? `Schuld ${money(debt)} · ${money(LOAN_INSTALLMENT)}/Tag` : `${money(LOAN_AMOUNT)} sofort`;
   byId('loan-price').textContent = debt ? 'Tilgen' : 'Aufnehmen';
+  const adLeft = (state.adUntil ?? 0) - state.hour;
+  byId('ad-build').disabled = adLeft > 0 || state.cash < AD_COST;
+  byId('ad-build').classList.toggle('over-budget', adLeft <= 0 && state.cash < AD_COST);
+  byId('ad-label').textContent = adLeft > 0 ? `Läuft noch ${adLeft} Std.` : `+20 % Publikumsräume, ${AD_HOURS} Std.`;
+  byId('ad-price').textContent = adLeft > 0 ? 'Aktiv' : money(AD_COST);
   const expressTall = state.floors.length >= EXPRESS_MIN_FLOORS;
   const expressFull = state.express >= EXPRESS_MAX;
   byId('express-build').disabled = expressFull;
@@ -871,6 +876,9 @@ byId('express-build').addEventListener('click', () => {
 byId('loan-build').addEventListener('click', () => {
   const repaying = (state.loan ?? 0) > 0;
   if (!finishAction(repaying ? repayLoan(state) : takeLoan(state), repaying ? 'Kredit getilgt.' : 'Kredit aufgenommen.')) byId('message').scrollIntoView({ block: 'nearest' });
+});
+byId('ad-build').addEventListener('click', () => {
+  if (!finishAction(startAd(state), 'Werbekampagne gestartet.')) byId('message').scrollIntoView({ block: 'nearest' });
 });
 byId('lift-build').addEventListener('click', () => {
   if (finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) workspace.closeBuild();
