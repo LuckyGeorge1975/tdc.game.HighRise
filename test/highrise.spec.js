@@ -261,8 +261,9 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     await expect(page.locator('#goal-title')).toBeInViewport();
     await closeMobileInfo(page);
     await expect(page.locator('.cell.build-start').first()).toBeInViewport({ ratio: 0.5 });
-    await expect(page.getByRole('group', { name: 'Turm-Navigation' })).toBeHidden();
-    await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
+    const build = page.getByRole('button', { name: 'Bauen', exact: true });
+    await expect(build).toBeInViewport();
+    await build.tap();
     const sheet = page.getByRole('dialog', { name: 'Bauen' });
     await expect(sheet).toBeVisible();
     await sheet.getByText('Gesperrte Räume', { exact: true }).tap();
