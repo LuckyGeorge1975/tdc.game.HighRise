@@ -126,3 +126,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Bankkredit
 
 - `takeLoan`/`repayLoan` (Button „Bankkredit“ im Ausbau-Panel): 25000 € sofort, zurückzuzahlen 27500 € (10 % Gebühr) in Tagesraten à 1500 € um Mitternacht, nur ein Kredit gleichzeitig, Sondertilgung jederzeit bei genügend Kasse. `state.loan` (optional, validiert).
+
+## Werbekampagne
+
+- `startAd` (Button „Werbekampagne“ im Ausbau-Panel): 4000 €, 48 Stunden lang +20 % Miete für Läden, Cafés, Restaurants, Kino, Hotel und Club (`AD_TYPES`, in `roomEconomy`). Nur eine Kampagne gleichzeitig, Ablaufmeldung im Verlauf. `state.adUntil` (optional, validiert).
