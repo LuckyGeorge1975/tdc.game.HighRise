@@ -138,3 +138,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Versicherung
 
 - `toggleInsurance` (Button „Versicherung“ im Ausbau-Panel): Prämie 5 € + 0,70 € je Raum und Stunde (in `hourlyNet`), dafür trägt die Versicherung 60 % der Schäden aus Feuer und Einbruch (`insuredLoss`, angewendet in `advanceHour`). `state.insured` (optional, validiert).
+
+## Steuer
+
+- Alle 7 Tage (Mitternacht, `TAX_PERIOD_DAYS`) werden 8 % von `state.taxBase` fällig (`taxDue`, Meldung „Steuerbescheid“). `taxBase` sammelt Betriebsergebnis und Bauausgaben (beides in `statistics.js` `recordOperating`/`recordConstruction`), Verlustwochen zahlen nichts, kein Verlustvortrag. Optional validiert.

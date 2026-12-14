@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, SHAFT_MOVE_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -910,4 +910,20 @@ test('Versicherung: laufende Prämie, übernimmt 60 % von Feuer- und Einbruchsch
   assert.equal(loadGame(JSON.stringify(state)).insured, true);
   toggleInsurance(state);
   assert.equal(insurancePremium(state), 0);
+});
+
+test('Steuer: 8 % des Wochengewinns nach Bauausgaben, nur bei Gewinn, danach neue Woche', () => {
+  const state = { ...newGame(), dayEvents: false, floors: [[], [{ type: 'office', start: 0 }, { type: 'office', start: 6 }, { type: 'office', start: 12 }]], cash: 50000, satisfaction: 80 };
+  assert.equal(taxDue(state), 0);
+  state.hour = TAX_PERIOD_DAYS * 24 - 1;
+  state.taxBase = 10000;
+  const before = state.cash;
+  const net = hourlyNet(state);
+  advanceHour(state);
+  assert.equal(state.taxBase, 0);
+  assert.ok(state.cash < before + net);
+  assert.ok(state.history.some(item => /Steuerbescheid/.test(item.message)));
+  assert.equal(taxDue({ taxBase: -500 }), 0);
+  assert.equal(taxDue({ taxBase: 10000 }), 10000 * TAX_RATE);
+  assert.equal(loadGame(JSON.stringify({ ...newGame(), taxBase: 1234 })).taxBase, 1234);
 });
