@@ -146,3 +146,9 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Spielstand übertragen
 
 - Im Hilfedialog: „Spielstand kopieren“ (Zwischenablage, sonst Prompt) und „Spielstand einfügen“ (`importGame`, nutzt die strenge Prüfung von `loadGame` mit Fallback `null`; ersetzt den Turm, ungültiger Text ändert nichts). `loadGame(raw, fallback)` nimmt dafür einen optionalen Fallback.
+
+## Dekoration und offene Bereiche
+
+- Boulevard (`buildBoulevard`, Button im Ausbau-Panel): drei Stufen (6000/10000/16000 €) vor dem Empfang, +6 % Miete je Stufe für Läden, Cafés, Restaurants, +1 Ziel-Zufriedenheit je Stufe. Dargestellt über `.lobby.boulevard-N` (CSS, Bäume). `state.boulevard` 1…3, optional.
+- Dachterrasse (`buildTerrace`): einmalig, ab 6 Etagen, 14000 €, +50 €/h Eintritt (−10 € Unterhalt), +2 Ziel-Zufriedenheit; Darstellung über Klasse `.floor.terrace` auf der obersten Etage. `state.terrace` optional.
+- Beides sind Zustandswerte, keine Räume (das Erdgeschoss bleibt der Empfang). Geplant: Treppen, ungewöhnliche Seitenansichten, weitere Dekoration.

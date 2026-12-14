@@ -402,6 +402,40 @@ export const TAX_RATE = 0.08;
 export const TAX_PERIOD_DAYS = 7;
 export const taxDue = state => Math.round(Math.max(0, state.taxBase ?? 0) * TAX_RATE);
 
+// Dekoration und offene Bereiche: Der Boulevard (drei Ausbaustufen vor dem Empfang) belebt Läden, Cafés und Restaurants
+// (+6 % Miete je Stufe) und hebt die Zufriedenheit. Die Dachterrasse (ab 6 Etagen, einmalig) bringt Eintritt und Ruf.
+export const BOULEVARD_COSTS = [6000, 10000, 16000];
+export const BOULEVARD_TYPES = ['shop', 'cafe', 'restaurant'];
+export const BOULEVARD_RENT_BONUS = 0.06;
+export const TERRACE_COST = 14000;
+export const TERRACE_MIN_FLOORS = 6;
+export const TERRACE_INCOME = 50;
+export const TERRACE_UPKEEP = 10;
+export const boulevardLevel = state => Math.max(0, Math.min(BOULEVARD_COSTS.length, state.boulevard ?? 0));
+export const boulevardFactor = state => 1 + BOULEVARD_RENT_BONUS * boulevardLevel(state);
+export const terraceNet = state => state.terrace ? TERRACE_INCOME - TERRACE_UPKEEP : 0;
+// Zielzufriedenheit: +1 je Boulevardstufe, +2 für die Dachterrasse.
+export const decorationMood = state => boulevardLevel(state) + (state.terrace ? 2 : 0);
+export function buildBoulevard(state) {
+  const level = boulevardLevel(state);
+  if (level >= BOULEVARD_COSTS.length) return 'Der Boulevard ist voll ausgebaut.';
+  const cost = BOULEVARD_COSTS[level];
+  if (state.cash < cost) return 'Das Baubudget reicht nicht aus.';
+  recordConstruction(state, -cost);
+  state.boulevard = level + 1;
+  appendEvent(state, `Boulevard vor dem Empfang ausgebaut (Stufe ${level + 1} von ${BOULEVARD_COSTS.length}): Läden, Cafés und Restaurants profitieren.`);
+  return '';
+}
+export function buildTerrace(state) {
+  if (state.terrace) return 'Die Dachterrasse steht bereits.';
+  if (state.floors.length - 1 < TERRACE_MIN_FLOORS) return `Die Dachterrasse braucht mindestens ${TERRACE_MIN_FLOORS} Etagen.`;
+  if (state.cash < TERRACE_COST) return 'Das Baubudget reicht nicht aus.';
+  recordConstruction(state, -TERRACE_COST);
+  state.terrace = true;
+  appendEvent(state, 'Dachterrasse eröffnet: Eintritt und besserer Ruf.');
+  return '';
+}
+
 // Dispo: Rutscht die Kasse ins Minus (z. B. durch Unterhalt), berechnet die Bank täglich Zinsen auf die Schulden.
 export const OVERDRAFT_DAILY_RATE = 0.03;
 export const overdraftInterest = cash => cash < 0 ? Math.max(1, Math.round(-cash * OVERDRAFT_DAILY_RATE)) : 0;
@@ -472,6 +506,7 @@ export function roomEconomy(state, reliability = 1, venueFill) {
   const parking = parkingFactor(state);
   const ad = adActive(state);
   const policy = RENT_POLICIES[rentPolicy(state)].factor;
+  const boulevard = boulevardFactor(state);
   return allFloors(state).flatMap(([floor, rooms]) => rooms.map(room => {
     const info = ROOM_TYPES[room.type];
     const measured = info.visitors ? venueFill?.[venueKey(floor, room)] : undefined;
@@ -479,7 +514,7 @@ export function roomEconomy(state, reliability = 1, venueFill) {
       (event?.factor[room.type] ?? 1) * (room.type === 'penthouse' ? penthouseFactor(state.satisfaction) : 1) *
       (room.type === 'hotel' ? hotelService : 1) * (PARKING_BENEFICIARIES.includes(room.type) ? parking : 1) *
       (noisy.has(floor) && NOISE_SENSITIVE.includes(room.type) ? NOISE_FACTOR : 1) *
-      (ad && AD_TYPES.includes(room.type) ? AD_FACTOR : 1) * policy *
+      (ad && AD_TYPES.includes(room.type) ? AD_FACTOR : 1) * policy * (BOULEVARD_TYPES.includes(room.type) ? boulevard : 1) *
       (info.visitors ? measured ?? demand : 1);
     const upkeep = info.upkeep ?? 0;
     return { floor, room, rawRent, upkeep, noisy: noisy.has(floor) && NOISE_SENSITIVE.includes(room.type), net: rawRent * reliability * reputation - upkeep,
@@ -495,7 +530,7 @@ export function hourlyNet(state, reliability = 1, venueFill) {
     upkeep += room.upkeep;
   }
   return Math.round(rent * reliability * (0.55 + state.satisfaction / 200)) -
-    ((state.floors.length - bottomFloor(state)) * 3 + state.lift * 4 + state.express * 6 + upkeep + insurancePremium(state));
+    ((state.floors.length - bottomFloor(state)) * 3 + state.lift * 4 + state.express * 6 + upkeep + insurancePremium(state)) + terraceNet(state);
 }
 
 // Verkauft Eigentumswohnungen, die lange genug fertig sind, solange der Turm einen guten Ruf hat.
@@ -531,7 +566,7 @@ export function advanceHour(state, live, options = {}) {
     state.queue = Math.min(people * 2, Math.max(0, state.queue + Math.round(people * traffic) - liftCapacity(state)));
     target = Math.max(22, Math.min(98, 88 + cafes * 3 - state.queue * 2));
   }
-  target = Math.max(5, Math.min(98, target + RENT_POLICIES[rentPolicy(state)].mood));
+  target = Math.max(5, Math.min(98, target + RENT_POLICIES[rentPolicy(state)].mood + decorationMood(state)));
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
   const net = hourlyNet(state, live?.reliability, live?.venueFill);
@@ -658,6 +693,8 @@ export function loadGame(raw, fallback = newGame) {
     saved.condoSales ??= 0;
     if (!(Number.isSafeInteger(saved.loan) && saved.loan >= 0 && saved.loan <= LOAN_AMOUNT * (1 + LOAN_FEE))) delete saved.loan;
     if (!Number.isSafeInteger(saved.taxBase)) delete saved.taxBase;
+    if (!(Number.isInteger(saved.boulevard) && saved.boulevard >= 1 && saved.boulevard <= BOULEVARD_COSTS.length)) delete saved.boulevard;
+    if (saved.terrace !== true) delete saved.terrace;
     if (typeof saved.insured !== 'boolean') delete saved.insured;
     if (!RENT_POLICIES[saved.rentPolicy]) delete saved.rentPolicy;
     if (!(Number.isSafeInteger(saved.adUntil) && saved.adUntil >= 0)) delete saved.adUntil;
