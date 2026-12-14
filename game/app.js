@@ -16,7 +16,7 @@ import {
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
-  starRating, STAR_BONUS, takeLoan, repayLoan, LOAN_AMOUNT, LOAN_INSTALLMENT, startAd, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
+  starRating, STAR_BONUS, takeLoan, repayLoan, LOAN_AMOUNT, LOAN_INSTALLMENT, startAd, RENT_POLICIES, rentPolicy, cycleRentPolicy, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
   overdraftInterest, OVERDRAFT_DAILY_RATE, vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
 } from './simulation.js';
 import {
@@ -243,6 +243,9 @@ function updateTools() {
   byId('loan-build').classList.toggle('over-budget', debt > 0 && state.cash < debt);
   byId('loan-label').textContent = debt ? `Schuld ${money(debt)} · ${money(LOAN_INSTALLMENT)}/Tag` : `${money(LOAN_AMOUNT)} sofort`;
   byId('loan-price').textContent = debt ? 'Tilgen' : 'Aufnehmen';
+  const policy = RENT_POLICIES[rentPolicy(state)];
+  byId('rent-price').textContent = policy.label;
+  byId('rent-label').textContent = policy.factor === 1 ? 'Marktüblich' : policy.factor < 1 ? '−15 % Miete, zufriedener' : '+20 % Miete, unzufriedener';
   const adLeft = (state.adUntil ?? 0) - state.hour;
   byId('ad-build').disabled = adLeft > 0 || state.cash < AD_COST;
   byId('ad-build').classList.toggle('over-budget', adLeft <= 0 && state.cash < AD_COST);
@@ -879,6 +882,10 @@ byId('loan-build').addEventListener('click', () => {
 });
 byId('ad-build').addEventListener('click', () => {
   if (!finishAction(startAd(state), 'Werbekampagne gestartet.')) byId('message').scrollIntoView({ block: 'nearest' });
+});
+byId('rent-policy').addEventListener('click', () => {
+  cycleRentPolicy(state);
+  finishAction('', 'Mietpolitik geändert.');
 });
 byId('lift-build').addEventListener('click', () => {
   if (finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) workspace.closeBuild();

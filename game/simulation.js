@@ -370,6 +370,20 @@ export function startAd(state) {
   return '';
 }
 
+// Mietpolitik: Niedrige Mieten machen zufrieden, hohe bringen mehr Geld, drücken aber die Zufriedenheit (und damit Ruf und Penthaus-Mieten).
+export const RENT_POLICIES = {
+  low: { label: 'Niedrig', factor: 0.85, mood: 8 },
+  normal: { label: 'Normal', factor: 1, mood: 0 },
+  high: { label: 'Hoch', factor: 1.2, mood: -15 },
+};
+export const rentPolicy = state => RENT_POLICIES[state.rentPolicy] ? state.rentPolicy : 'normal';
+export function cycleRentPolicy(state) {
+  const keys = Object.keys(RENT_POLICIES);
+  state.rentPolicy = keys[(keys.indexOf(rentPolicy(state)) + 1) % keys.length];
+  appendEvent(state, `Mietpolitik: ${RENT_POLICIES[state.rentPolicy].label.toLowerCase()}e Mieten (${RENT_POLICIES[state.rentPolicy].factor === 1 ? '±0' : (RENT_POLICIES[state.rentPolicy].factor > 1 ? '+' : '−') + Math.round(Math.abs(RENT_POLICIES[state.rentPolicy].factor - 1) * 100) + ' %'} Miete).`);
+  return '';
+}
+
 // Dispo: Rutscht die Kasse ins Minus (z. B. durch Unterhalt), berechnet die Bank täglich Zinsen auf die Schulden.
 export const OVERDRAFT_DAILY_RATE = 0.03;
 export const overdraftInterest = cash => cash < 0 ? Math.max(1, Math.round(-cash * OVERDRAFT_DAILY_RATE)) : 0;
@@ -439,6 +453,7 @@ export function roomEconomy(state, reliability = 1, venueFill) {
   const noisy = noisyFloors(state);
   const parking = parkingFactor(state);
   const ad = adActive(state);
+  const policy = RENT_POLICIES[rentPolicy(state)].factor;
   return allFloors(state).flatMap(([floor, rooms]) => rooms.map(room => {
     const info = ROOM_TYPES[room.type];
     const measured = info.visitors ? venueFill?.[venueKey(floor, room)] : undefined;
@@ -446,7 +461,7 @@ export function roomEconomy(state, reliability = 1, venueFill) {
       (event?.factor[room.type] ?? 1) * (room.type === 'penthouse' ? penthouseFactor(state.satisfaction) : 1) *
       (room.type === 'hotel' ? hotelService : 1) * (PARKING_BENEFICIARIES.includes(room.type) ? parking : 1) *
       (noisy.has(floor) && NOISE_SENSITIVE.includes(room.type) ? NOISE_FACTOR : 1) *
-      (ad && AD_TYPES.includes(room.type) ? AD_FACTOR : 1) *
+      (ad && AD_TYPES.includes(room.type) ? AD_FACTOR : 1) * policy *
       (info.visitors ? measured ?? demand : 1);
     const upkeep = info.upkeep ?? 0;
     return { floor, room, rawRent, upkeep, noisy: noisy.has(floor) && NOISE_SENSITIVE.includes(room.type), net: rawRent * reliability * reputation - upkeep,
@@ -498,6 +513,7 @@ export function advanceHour(state, live, options = {}) {
     state.queue = Math.min(people * 2, Math.max(0, state.queue + Math.round(people * traffic) - liftCapacity(state)));
     target = Math.max(22, Math.min(98, 88 + cafes * 3 - state.queue * 2));
   }
+  target = Math.max(5, Math.min(98, target + RENT_POLICIES[rentPolicy(state)].mood));
   state.satisfaction += Math.sign(target - state.satisfaction) * Math.min(3, Math.abs(target - state.satisfaction));
 
   const net = hourlyNet(state, live?.reliability, live?.venueFill);
@@ -605,6 +621,7 @@ export function loadGame(raw) {
     saved.dayEvents ??= true;
     saved.condoSales ??= 0;
     if (!(Number.isSafeInteger(saved.loan) && saved.loan >= 0 && saved.loan <= LOAN_AMOUNT * (1 + LOAN_FEE))) delete saved.loan;
+    if (!RENT_POLICIES[saved.rentPolicy]) delete saved.rentPolicy;
     if (!(Number.isSafeInteger(saved.adUntil) && saved.adUntil >= 0)) delete saved.adUntil;
     for (const key of ['dayStartCash', 'lastDayNet']) if (!Number.isSafeInteger(saved[key])) delete saved[key];
     saved.stars = Number.isInteger(saved.stars) && saved.stars >= 0 && saved.stars <= STAR_LEVELS.length ? saved.stars : 0;
