@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./residents.css">
   <link rel="stylesheet" href="./mobile-workspace.css">
+  <link rel="stylesheet" href="./statistics.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body class="game-workspace">
@@ -156,6 +157,7 @@
       <aside class="panel operations" data-compact-target="info-operations-panel" aria-label="Turmbetrieb">
         <section class="transport">
           <h2><span data-icon="lift"></span>Aufzugsverkehr</h2>
+          <button type="button" class="build-status-button" id="statistics-open" aria-haspopup="dialog" aria-controls="statistics-dialog">Statistik öffnen</button>
           <div class="transport-row"><span>Wartende</span><strong id="queue"></strong></div>
           <div class="transport-row"><span>In den Kabinen</span><strong id="riders"></strong></div>
           <div class="transport-row"><span>Ø Wartezeit heute</span><strong id="wait-avg"></strong></div>
@@ -226,6 +228,7 @@
       <button type="button" role="tab" id="info-overview" aria-controls="info-overview-panel" aria-selected="true">Übersicht</button>
       <button type="button" role="tab" id="info-operations" aria-controls="info-operations-panel" aria-selected="false" tabindex="-1">Betrieb</button>
       <button type="button" role="tab" id="info-history" aria-controls="info-history-panel" aria-selected="false" tabindex="-1">Chronik</button>
+      <button type="button" role="tab" id="info-statistics" aria-controls="info-statistics-panel" aria-selected="false" tabindex="-1">Statistik</button>
     </div>
     <div class="workspace-sheet-content">
       <div role="tabpanel" id="info-overview-panel" aria-labelledby="info-overview" tabindex="0">
@@ -233,8 +236,57 @@
       </div>
       <div role="tabpanel" id="info-operations-panel" aria-labelledby="info-operations" tabindex="0" hidden></div>
       <div role="tabpanel" id="info-history-panel" aria-labelledby="info-history" tabindex="0" hidden></div>
+      <div role="tabpanel" id="info-statistics-panel" aria-labelledby="info-statistics" tabindex="0" hidden></div>
     </div>
     <footer id="info-links" class="workspace-sheet-footer"></footer>
+  </dialog>
+
+  <dialog id="statistics-dialog" aria-labelledby="statistics-title">
+    <form method="dialog"><button class="icon-button dialog-close" aria-label="Statistik schließen" data-icon="close"></button></form>
+    <h2 id="statistics-title">Turmstatistik</h2>
+    <div id="statistics" data-compact-target="info-statistics-panel">
+      <div class="statistics-switch" role="group" aria-label="Statistikbereich">
+        <button type="button" id="statistics-finance" class="build-status-button" aria-pressed="true" aria-controls="statistics-finance-panel">Finanzen</button>
+        <button type="button" id="statistics-traffic" class="build-status-button" aria-pressed="false" aria-controls="statistics-traffic-panel">Verkehr</button>
+      </div>
+      <section id="statistics-finance-panel" aria-labelledby="statistics-finance">
+        <dl class="statistics-metrics">
+          <div><dt>Betrieb aktuell</dt><dd id="statistics-operating"></dd></div>
+          <div><dt>Kassenänderung gestern</dt><dd id="statistics-yesterday"></dd></div>
+        </dl>
+        <h3>Kassenänderung · 7 Tage</h3>
+        <p id="finance-empty">Ab dem ersten vollständig erfassten Spieltag siehst du hier den Verlauf.</p>
+        <div id="finance-chart" class="statistics-chart" role="group" aria-label="Kassenänderung je Spieltag" hidden></div>
+        <section id="finance-detail" class="statistics-detail" aria-labelledby="finance-day" hidden>
+          <h3 id="finance-day"></h3>
+          <dl>
+            <div><dt>Betrieb</dt><dd id="finance-operating"></dd></div>
+            <div><dt>Bau und Abriss</dt><dd id="finance-construction"></dd></div>
+            <div><dt>Kredit und Einmalbuchungen</dt><dd id="finance-one-off"></dd></div>
+          </dl>
+        </section>
+      </section>
+      <section id="statistics-traffic-panel" aria-labelledby="statistics-traffic" hidden>
+        <div class="statistics-heading">
+          <h3>Wartezeit · 7 Tage</h3>
+          <button type="button" id="traffic-today" class="build-status-button" aria-pressed="true">Heute</button>
+        </div>
+        <p id="traffic-empty">Ab dem ersten vollständig erfassten Spieltag siehst du hier den Verlauf.</p>
+        <div id="traffic-chart" class="statistics-chart" role="group" aria-label="Mittlere Wartezeit je Spieltag" hidden></div>
+        <section class="statistics-detail" aria-labelledby="traffic-day">
+          <h3 id="traffic-day"></h3>
+          <dl class="statistics-metrics">
+            <div><dt>Ø bis zum Einstieg</dt><dd id="statistics-wait"></dd></div>
+            <div><dt>Absprünge</dt><dd id="statistics-give-ups"></dd></div>
+          </dl>
+          <button type="button" id="statistics-bottleneck" class="build-status-button" hidden>
+            <span><strong id="statistics-bottleneck-floor"></strong><small id="statistics-bottleneck-count"></small></span>
+            <span aria-hidden="true">→</span>
+          </button>
+          <p id="statistics-no-bottleneck">Keine Warteschlange erfasst.</p>
+        </section>
+      </section>
+    </div>
   </dialog>
 
   <dialog id="room-sheet" aria-labelledby="room-title">

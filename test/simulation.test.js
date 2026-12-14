@@ -845,3 +845,32 @@ test('Werbekampagne: kostet Geld, steigert Publikumsmieten 48 Stunden, nur eine 
   assert.match(startAd({ ...newGame(), cash: 99999 }), /lohnt keine Werbung/);
   assert.ok(AD_FACTOR > 1);
 });
+
+test('Finanzstatistik trennt Betrieb, Bau und Finanzierung und behält sieben volle Tage', () => {
+  let state = { ...newGame(), hour: 23, milestone: GOALS.length, dayEvents: false };
+  state.floors[2].push({ type: 'shop', start: 0 });
+  advanceHour(state);
+  assert.deepEqual(state.financeStats.history, []);
+  const openingCash = state.cash;
+  assert.equal(takeLoan(state), '');
+  assert.equal(startAd(state), '');
+  assert.equal(buildFloor(state), '');
+  assert.equal(buildRoom(state, 'office', 3, 0), '');
+  assert.equal(demolishRoom(state, 3, 0), '');
+  assert.equal(undoDemolition(state), '');
+  state = loadGame(JSON.stringify(state));
+  for (let h = 0; h < 24; h++) advanceHour(state);
+  const first = state.financeStats.history[0];
+  assert.equal(first.day, 1);
+  assert.equal(first.construction, -FLOOR_COST - ROOM_TYPES.office.cost);
+  assert.equal(first.cashChange - first.construction - first.operating, LOAN_AMOUNT - AD_COST);
+  assert.equal(state.cash - openingCash, first.cashChange - LOAN_INSTALLMENT);
+  for (let h = 0; h < 24; h++) advanceHour(state);
+  const next = state.financeStats.history[1];
+  assert.equal(next.cashChange - next.operating - next.construction, -LOAN_INSTALLMENT);
+
+  for (let h = 0; h < 24 * 7; h++) advanceHour(state);
+  const restored = loadGame(JSON.stringify(state));
+  assert.deepEqual(restored.financeStats, state.financeStats);
+  assert.deepEqual(restored.financeStats.history.map(entry => entry.day), [3, 4, 5, 6, 7, 8, 9]);
+});

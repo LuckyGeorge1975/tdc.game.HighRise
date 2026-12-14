@@ -966,3 +966,73 @@ test('Brand, Dispo und Nachtclub sind im mobilen Arbeitsbereich sichtbar', async
     await expect(page.locator('#room-heatmap-label')).toContainText('Nachtclub-Lärm −15 %');
   } finally { await page.close(); }
 });
+
+test('Mobile Statistik zeigt sieben Spieltage und springt zur Engpass-Etage', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  try {
+    const game = {
+      ...emptyGame(), hour: 10 * 24 + 8, speed: 0, floors: Array.from({ length: 16 }, () => []),
+    };
+    game.dayStartCash = game.cash;
+    game.financeStats = {
+      current: { day: 10, operating: 24, construction: 0 },
+      history: Array.from({ length: 7 }, (_, index) => ({
+        day: index + 3, operating: 800, construction: -6000, cashChange: index === 0 ? 0 : -5100,
+      })),
+    };
+    const traffic = createTraffic(game, { minute: game.hour * 60 });
+    traffic.statistics.history = Array.from({ length: 7 }, (_, index) => ({
+      day: index + 3, boardings: index === 0 ? 0 : 20, waitSum: index === 0 ? 0 : 240, giveUps: index,
+      peak: index === 0 ? null : { floor: 12, waiting: index + 1 },
+    }));
+    await page.addInitScript(saved => {
+      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', saved);
+    }, JSON.stringify({ ...game, traffic }));
+
+    const open = async () => {
+      await page.goto('./');
+      await page.getByRole('button', { name: 'Info', exact: true }).tap();
+      await page.getByRole('tab', { name: 'Statistik' }).tap();
+    };
+    const checkFits = async () => {
+      const area = await page.locator('#info-sheet .workspace-sheet-content').evaluate(node => ({
+        vertical: node.scrollHeight - node.clientHeight, horizontal: node.scrollWidth - node.clientWidth,
+        pageHeight: document.documentElement.scrollHeight,
+      }));
+      expect(area).toEqual({ vertical: 0, horizontal: 0, pageHeight: 915 });
+    };
+
+    await open();
+    const finance = page.getByRole('group', { name: 'Kassenänderung je Spieltag' });
+    await expect(finance.getByRole('button')).toHaveCount(7);
+    await expect(page.locator('#finance-day')).toContainText('Tag 10');
+    await expect(page.locator('#finance-construction')).toHaveText(/-6\.000\s*€/);
+    await expect(page.locator('#finance-one-off')).toHaveText(/\+100\s*€/);
+    await finance.getByRole('button', { name: /Tag 4, 0/ }).tap();
+    await expect(page.locator('#finance-day')).toHaveText(/Tag 4 · 0\s*€/);
+    await checkFits();
+
+    // Die Tageswerte müssen nach dem Speichern und Neuladen verfügbar sein.
+    await page.getByRole('button', { name: 'Turminfo schließen' }).tap();
+    await open();
+    await expect(finance.getByRole('button')).toHaveCount(7);
+    await page.getByRole('button', { name: 'Verkehr', exact: true }).tap();
+    await expect(page.locator('#statistics-wait')).toHaveText('–');
+    await expect(page.locator('#statistics-give-ups')).toHaveText('0');
+    await expect(page.locator('#statistics-bottleneck')).toBeHidden();
+    const chart = page.getByRole('group', { name: 'Mittlere Wartezeit je Spieltag' });
+    await expect(chart.getByRole('button')).toHaveCount(7);
+    await chart.getByRole('button', { name: /Tag 10, 2 min/ }).tap();
+    await expect(page.locator('#statistics-wait')).toHaveText('2 min');
+    await expect(page.locator('#statistics-give-ups')).toHaveText('6');
+    await checkFits();
+    await expect(page.locator('#tower-level-12')).not.toBeInViewport();
+    await page.getByRole('button', { name: /Engpass ansehen · Etage 12.*7 Wartende/ }).tap();
+    await expect(page.getByRole('dialog', { name: 'Turminfo' })).toBeHidden();
+    await expect(page.locator('#tower-level-12')).toBeInViewport();
+    await expect(page.locator('#tower-level-12')).toHaveClass(/statistic-target/);
+    await expect(page.getByRole('region', { name: 'Baufläche' })).toBeFocused();
+  } finally {
+    await page.close();
+  }
+});
