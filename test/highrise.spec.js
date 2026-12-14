@@ -1066,7 +1066,7 @@ test('Mobile Statistik zeigt sieben Spieltage und springt zur Engpass-Etage', as
 
 test('Ein eingefügter Spielstand ersetzt den Turm, Unsinn wird abgelehnt', async ({ page }) => {
   await page.goto('./');
-  const imported = { ...newGame(), cash: 77777, speed: 0, floors: [[], [{ type: 'office', start: 0 }]] };
+  const imported = { ...newGame(), cash: 77777, speed: 0, milestone: 1, pendingGoal: 1, floors: [[], [{ type: 'office', start: 0 }]] };
   const answers = ['das ist kein json', JSON.stringify(imported)];
   page.on('dialog', dialog => dialog.accept(answers.shift()));
   await page.locator('#help-open').click();
@@ -1075,6 +1075,9 @@ test('Ein eingefügter Spielstand ersetzt den Turm, Unsinn wird abgelehnt', asyn
   await page.locator('#help-open').click();
   await page.locator('#save-import').click();
   await expect(page.locator('#message')).toContainText('Spielstand geladen');
+  const goal = page.getByRole('dialog', { name: 'Stadtziel erreicht' });
+  await expect(goal.getByText('Ein belebtes Haus', { exact: true })).toBeVisible();
+  await goal.getByRole('button', { name: 'Weiterspielen' }).click();
   await expect(page.locator('.room')).toHaveCount(1);
   await expect(page.locator('#cash')).toContainText('77.777');
 });

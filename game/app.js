@@ -17,6 +17,7 @@ import {
   upgradeLift, upgradeExpress, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
   roomUnlocked, unlockedBy, unlockedEventsBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
+  PARKING_BONUS, PARKING_MAX,
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
   starRating, STAR_BONUS, takeLoan, repayLoan, importGame, LOAN_AMOUNT, LOAN_INSTALLMENT, startAd, toggleInsurance, insurancePremium, RENT_POLICIES, rentPolicy, cycleRentPolicy, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
@@ -116,6 +117,7 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
     <b></b>
     <span class="room-stats">${capacity} · ${type === 'condo' ? `${rentPerHour(info.soldIncome)} nach Verkauf` : hourly}</span>
     ${type === 'housekeeping' ? `<span class="room-forecast">Betreut bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels</span>` : ''}
+    ${type === 'parking' ? `<span class="room-forecast">Nur im Untergeschoss · +${Math.round(PARKING_BONUS * 100)} % Miete für Büros, Hotels und Penthäuser je Garage (bis ${PARKING_MAX})</span>` : ''}
     ${info.visitors || type === 'condo' || type === 'security' || type === 'penthouse' ? '<span class="room-forecast"></span>' : ''}`;
   button.addEventListener('click', () => {
     selectTool(type);
@@ -1242,6 +1244,7 @@ function restartWith(next) {
   updateTrafficInfo();
   selectInitialTool();
   save();
+  showPendingGoal();
 }
 byId('save-export').addEventListener('click', async () => {
   const text = JSON.stringify({ ...state, traffic });
@@ -1267,17 +1270,7 @@ byId('save-import').addEventListener('click', () => {
 });
 byId('reset').addEventListener('click', () => {
   if (!window.confirm('Deinen lokalen Spielstand löschen und einen neuen Turm starten?')) return;
-  state = newGame();
-  startTraffic();
-  for (const view of dots.values()) view.element.remove();
-  dots.clear();
-  focusCell = { floor: 2, column: 0 };
-  help.close();
-  drawTower();
-  updateHud();
-  updateTrafficInfo();
-  selectInitialTool();
-  save();
+  restartWith(newGame());
 });
 
 function selectInitialTool() {
