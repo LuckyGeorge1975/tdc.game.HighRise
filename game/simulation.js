@@ -375,20 +375,34 @@ export function burglary(state, day = Math.floor(state.hour / 24)) {
 
 // venueFill (optional): gemessene Auslastung je Lokal (0 bis 1, Schlüssel `venueKey`) aus dem Verkehr.
 // Lokale ohne Messwert (noch keine Besuchsdaten) rechnen mit der Erwartung `venueDemand`.
+// Lärm: Ein Nachtclub stört Wohnungen, Eigentumswohnungen, Hotels und Penthäuser auf derselben sowie der Etage direkt darüber und
+// darunter (-15 % Miete). Ein Club im tiefsten Untergeschoss trifft so nur das Erdgeschoss und das erste Untergeschoss.
+export const NOISE_RADIUS = 1;
+export const NOISE_FACTOR = 0.85;
+export const NOISE_SENSITIVE = ['flat', 'condo', 'hotel', 'penthouse'];
+export function noisyFloors(state) {
+  const floors = new Set();
+  for (const [floor, rooms] of allFloors(state)) if (rooms.some(room => room.type === 'club')) {
+    for (let near = floor - NOISE_RADIUS; near <= floor + NOISE_RADIUS; near++) floors.add(near);
+  }
+  return floors;
+}
 export function roomEconomy(state, reliability = 1, venueFill) {
   const demand = venueDemand(state);
   const event = dayEvent(state);
   const hotelService = hotelServiceFactor(serviceCoverage(state));
   const reputation = 0.55 + state.satisfaction / 200;
+  const noisy = noisyFloors(state);
   return allFloors(state).flatMap(([floor, rooms]) => rooms.map(room => {
     const info = ROOM_TYPES[room.type];
     const measured = info.visitors ? venueFill?.[venueKey(floor, room)] : undefined;
     const rawRent = (room.soldAt === undefined ? info.income : info.soldIncome ?? info.income) *
       (event?.factor[room.type] ?? 1) * (room.type === 'penthouse' ? penthouseFactor(state.satisfaction) : 1) *
       (room.type === 'hotel' ? hotelService : 1) *
+      (noisy.has(floor) && NOISE_SENSITIVE.includes(room.type) ? NOISE_FACTOR : 1) *
       (info.visitors ? measured ?? demand : 1);
     const upkeep = info.upkeep ?? 0;
-    return { floor, room, rawRent, upkeep, net: rawRent * reliability * reputation - upkeep,
+    return { floor, room, rawRent, upkeep, noisy: noisy.has(floor) && NOISE_SENSITIVE.includes(room.type), net: rawRent * reliability * reputation - upkeep,
       estimated: Boolean(info.visitors) && measured === undefined };
   }));
 }
