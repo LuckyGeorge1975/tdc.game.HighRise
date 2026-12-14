@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -720,4 +720,31 @@ test('Dispo: Zinsen nur bei negativer Kasse, einmal täglich um Mitternacht', ()
   rich.hour = 23;
   advanceHour(rich);
   assert.ok(!rich.history.some(event => event.message.startsWith('Dispo-Zinsen')));
+});
+
+test('Lärm: Nachtclub senkt die Miete empfindlicher Räume auf den Nachbaretagen', () => {
+  const state = emptyGame();
+  state.cash = 1e7;
+  state.milestone = 5;
+  state.dayEvents = false;
+  while (state.floors.length < 6) buildFloor(state);
+  assert.equal(buildRoom(state, 'flat', 3, 0), '');
+  assert.equal(buildRoom(state, 'flat', 5, 0), '');
+  assert.equal(buildRoom(state, 'office', 4, 0), '');
+  const quiet = roomEconomy(state);
+  assert.equal(buildRoom(state, 'club', 4, 7), '');
+  assert.deepEqual([...noisyFloors(state)].sort(), [3, 4, 5]);
+  const loud = roomEconomy(state);
+  const rent = list => Object.fromEntries(list.map(entry => [`${entry.floor}:${entry.room.type}`, entry.rawRent]));
+  assert.equal(rent(loud)['3:flat'], rent(quiet)['3:flat'] * NOISE_FACTOR);
+  assert.equal(rent(loud)['5:flat'], rent(quiet)['5:flat'] * NOISE_FACTOR);
+  assert.equal(rent(loud)['4:office'], rent(quiet)['4:office']);   // Büros stört der Club nicht
+  // Ein Club im Untergeschoss lässt die oberen Etagen in Ruhe.
+  const cellar = emptyGame();
+  cellar.cash = 1e7;
+  cellar.milestone = 5;
+  while (cellar.floors.length < 4) buildFloor(cellar);
+  assert.equal(digBasement(cellar), '');
+  assert.equal(buildRoom(cellar, 'club', -1, 7), '');
+  assert.deepEqual([...noisyFloors(cellar)].sort((a, b) => a - b), [-2, -1, 0]);
 });
