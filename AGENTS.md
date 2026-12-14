@@ -130,3 +130,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Werbekampagne
 
 - `startAd` (Button „Werbekampagne“ im Ausbau-Panel): 4000 €, 48 Stunden lang +20 % Miete für Läden, Cafés, Restaurants, Kino, Hotel und Club (`AD_TYPES`, in `roomEconomy`). Nur eine Kampagne gleichzeitig, Ablaufmeldung im Verlauf. `state.adUntil` (optional, validiert).
+
+## Mietpolitik
+
+- `cycleRentPolicy` (Button „Mietpolitik“ im Ausbau-Panel, wechselt niedrig → normal → hoch): Miete ×0,85 / ×1 / ×1,2 in `roomEconomy`, Ziel-Zufriedenheit in `advanceHour` +8 / 0 / −15. `state.rentPolicy` (optional, validiert).
