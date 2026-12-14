@@ -333,6 +333,27 @@ export function fire(state, day = Math.floor(state.hour / 24)) {
   return { damage, loss: Math.round(damage * (1 - coverage)), prevented: coverage >= 1 };
 }
 
+// Bankkredit: Ein Darlehen gibt sofort Bargeld; zurückzuzahlen sind Betrag + 10 % Gebühr in Tagesraten um Mitternacht.
+export const LOAN_AMOUNT = 25000;
+export const LOAN_FEE = 0.1;
+export const LOAN_INSTALLMENT = 1500;
+export function takeLoan(state) {
+  if ((state.loan ?? 0) > 0) return 'Es läuft bereits ein Kredit. Tilge ihn zuerst.';
+  state.cash += LOAN_AMOUNT;
+  state.loan = Math.round(LOAN_AMOUNT * (1 + LOAN_FEE));
+  appendEvent(state, `Kredit aufgenommen: +${LOAN_AMOUNT.toLocaleString('de-DE')} €, Rückzahlung ${state.loan.toLocaleString('de-DE')} € in Raten à ${LOAN_INSTALLMENT.toLocaleString('de-DE')} € pro Tag.`);
+  return '';
+}
+export function repayLoan(state) {
+  const debt = state.loan ?? 0;
+  if (debt <= 0) return 'Es läuft kein Kredit.';
+  if (state.cash < debt) return 'Das Budget reicht nicht für die Sondertilgung.';
+  state.cash -= debt;
+  state.loan = 0;
+  appendEvent(state, `Kredit vollständig getilgt (${debt.toLocaleString('de-DE')} €).`);
+  return '';
+}
+
 // Dispo: Rutscht die Kasse ins Minus (z. B. durch Unterhalt), berechnet die Bank täglich Zinsen auf die Schulden.
 export const OVERDRAFT_DAILY_RATE = 0.03;
 export const overdraftInterest = cash => cash < 0 ? Math.max(1, Math.round(-cash * OVERDRAFT_DAILY_RATE)) : 0;
@@ -478,6 +499,12 @@ export function advanceHour(state, live, options = {}) {
     appendEvent(state, `Tag ${day + 1} beginnt.`);
     const event = dayEvent(state);
     if (event) appendEvent(state, `${event.title}: ${event.text}`);
+    if ((state.loan ?? 0) > 0) {
+      const rate = Math.min(state.loan, LOAN_INSTALLMENT);
+      state.cash -= rate;
+      state.loan -= rate;
+      appendEvent(state, state.loan ? `Kreditrate: −${rate.toLocaleString('de-DE')} €, Restschuld ${state.loan.toLocaleString('de-DE')} €.` : `Letzte Kreditrate: −${rate.toLocaleString('de-DE')} €. Der Kredit ist abbezahlt.`);
+    }
     const interest = overdraftInterest(state.cash);
     if (interest) {
       state.cash -= interest;
@@ -558,6 +585,7 @@ export function loadGame(raw) {
     saved.express ??= 0;
     saved.dayEvents ??= true;
     saved.condoSales ??= 0;
+    if (!(Number.isSafeInteger(saved.loan) && saved.loan >= 0 && saved.loan <= LOAN_AMOUNT * (1 + LOAN_FEE))) delete saved.loan;
     for (const key of ['dayStartCash', 'lastDayNet']) if (!Number.isSafeInteger(saved[key])) delete saved[key];
     saved.stars = Number.isInteger(saved.stars) && saved.stars >= 0 && saved.stars <= STAR_LEVELS.length ? saved.stars : 0;
     const blaze = saved.lastFire;

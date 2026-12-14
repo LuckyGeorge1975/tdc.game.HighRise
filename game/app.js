@@ -16,7 +16,7 @@ import {
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
-  starRating, STAR_BONUS, STAR_LEVELS, adjustedHourlyNet,
+  starRating, STAR_BONUS, takeLoan, repayLoan, LOAN_AMOUNT, LOAN_INSTALLMENT, STAR_LEVELS, adjustedHourlyNet,
   overdraftInterest, OVERDRAFT_DAILY_RATE, vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
 } from './simulation.js';
 import {
@@ -238,6 +238,11 @@ function updateTools() {
   byId('floor-price').textContent = state.floors.length >= MAX_FLOORS ? 'Maximum' : money(FLOOR_COST);
   byId('lift-build').disabled = state.lift >= MAX_LIFT;
   byId('lift-price').textContent = state.lift >= MAX_LIFT ? 'Maximum' : money(state.lift * LIFT_COST);
+  const debt = state.loan ?? 0;
+  byId('loan-build').disabled = debt > 0 && state.cash < debt;
+  byId('loan-build').classList.toggle('over-budget', debt > 0 && state.cash < debt);
+  byId('loan-label').textContent = debt ? `Schuld ${money(debt)} · ${money(LOAN_INSTALLMENT)}/Tag` : `${money(LOAN_AMOUNT)} sofort`;
+  byId('loan-price').textContent = debt ? 'Tilgen' : 'Aufnehmen';
   const expressTall = state.floors.length >= EXPRESS_MIN_FLOORS;
   const expressFull = state.express >= EXPRESS_MAX;
   byId('express-build').disabled = expressFull;
@@ -862,6 +867,10 @@ byId('express-build').addEventListener('click', () => {
     workspace.closeBuild();
     drawTower();
   } else byId('message').scrollIntoView({ block: 'nearest' });
+});
+byId('loan-build').addEventListener('click', () => {
+  const repaying = (state.loan ?? 0) > 0;
+  if (!finishAction(repaying ? repayLoan(state) : takeLoan(state), repaying ? 'Kredit getilgt.' : 'Kredit aufgenommen.')) byId('message').scrollIntoView({ block: 'nearest' });
 });
 byId('lift-build').addEventListener('click', () => {
   if (finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) workspace.closeBuild();

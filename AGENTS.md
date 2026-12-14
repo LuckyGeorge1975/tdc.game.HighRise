@@ -122,3 +122,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Tagesbilanz
 
 - Um Mitternacht meldet das Spiel „Tagesbilanz: ±X € gegenüber gestern“ (Kassenänderung seit dem letzten Mitternachtsstand `state.dayStartCash`; `state.lastDayNet` hält den Wert für eine spätere Anzeige, z. B. im HUD). Beide Felder sind optional und werden in `loadGame` validiert.
+
+## Bankkredit
+
+- `takeLoan`/`repayLoan` (Button „Bankkredit“ im Ausbau-Panel): 25000 € sofort, zurückzuzahlen 27500 € (10 % Gebühr) in Tagesraten à 1500 € um Mitternacht, nur ein Kredit gleichzeitig, Sondertilgung jederzeit bei genügend Kasse. `state.loan` (optional, validiert).
