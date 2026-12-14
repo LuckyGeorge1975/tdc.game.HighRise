@@ -67,7 +67,10 @@ button.statistics-column { cursor: pointer; color: var(--text); }
   text-align: left;
 }
 #statistics-bottleneck small { display: block; color: var(--muted); }
-.floor.statistic-target, .room.statistic-target { outline: 2px solid var(--accent); outline-offset: -2px; }
+.floor.statistic-target { outline: 2px solid var(--accent); outline-offset: -2px; }
+.room.statistic-target::after {
+  content: ''; position: absolute; inset: 0; border: 2px solid var(--accent); pointer-events: none;
+}
 
 .room-statistic-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
 .room-statistic-filters label { color: var(--muted); font-size: 13px; }

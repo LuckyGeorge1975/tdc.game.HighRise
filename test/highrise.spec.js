@@ -1133,7 +1133,7 @@ test('Mobile Raumstatistik vergleicht Baufelder und Besuche und öffnet die pass
   const page = await browser.newPage({ baseURL, viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
   try {
     const saved = {
-      ...emptyGame(), milestone: 4, hour: 51, speed: 0, satisfaction: 80, dayEvents: false, west: 4, east: 4,
+      ...emptyGame(), milestone: 4, hour: 51, speed: 0, satisfaction: 80, dayEvents: false, west: 4, east: 4, boulevard: 1,
       floors: [[], ...Array.from({ length: 14 }, () => [{ type: 'office', start: 0 }])],
       basements: [[{ type: 'shop', start: -4 }, { type: 'restaurant', start: 6 }]],
     };
@@ -1165,7 +1165,7 @@ test('Mobile Raumstatistik vergleicht Baufelder und Besuche und öffnet die pass
 
     await openRooms();
     await expect(list.getByRole('button')).toHaveCount(5);
-    await expect(row(/^Café /)).toContainText('+21,4 €/h');
+    await expect(row(/^Café /)).toContainText('+22,7 €/h');
     await expect(row(/^Büro /).first()).toContainText('+11,4 €/h');
     await checkFits();
     await info.getByRole('button', { name: 'Weiter', exact: true }).tap();
@@ -1175,7 +1175,7 @@ test('Mobile Raumstatistik vergleicht Baufelder und Besuche und öffnet die pass
     await row(/^Café /).tap();
     await expect(info).toBeHidden();
     await expect(heatmap).toHaveValue('income-per-cell');
-    await expect(cafe.locator('.heatmap-value')).toHaveText('+21,4');
+    await expect(cafe.locator('.heatmap-value')).toHaveText('+22,7');
     await expect(cafe).toHaveClass(/statistic-target/);
     await expect(cafe).toBeInViewport({ ratio: .95 });
     await expect(page.getByRole('button', { name: 'Etage 13, Feld 19, Café' })).toBeFocused();
