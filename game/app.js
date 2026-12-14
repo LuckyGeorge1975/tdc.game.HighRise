@@ -14,7 +14,7 @@ import {
   upgradeLift, upgradeExpress, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, EXPRESS_EVERY, isExpressStop, advanceHour, hourlyNet, WEEKDAYS, weekdayOf, venueDemand,
   unlockedBy, demolishRoom, undoDemolition, evictRoom, appendEvent, dayEvent, venueKey,
   HOTELS_PER_HOUSEKEEPING, serviceCoverage, hotelServiceFactor,
-  PENTHOUSE_FULL_SATISFACTION, penthouseFactor,
+  PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
   starRating, STAR_BONUS, STAR_LEVELS, adjustedHourlyNet,
   overdraftInterest, OVERDRAFT_DAILY_RATE, vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
@@ -30,6 +30,8 @@ const numbers = new Intl.NumberFormat('de-DE');
 const minutes = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const money = amount => numbers.format(amount) + ' €';
 const rentPerHour = amount => `${money(Math.round(amount * 10) / 10)}/h`;
+const noiseReduction = Math.round((1 - NOISE_FACTOR) * 100);
+const clubNoiseNote = `Lärm · −${noiseReduction} % Wohn- und Hotelmiete auf dieser und den ${NOISE_RADIUS === 1 ? 'direkt benachbarten Etagen' : `je ${NOISE_RADIUS} nächsten Etagen`}`;
 const penthouseRentNote = `Volle Miete ab ${PENTHOUSE_FULL_SATISFACTION} % Zufriedenheit`;
 const hourLabel = hour => String(hour % 24).padStart(2, '0') + ':00';
 const tickTimeLabel = tick => {
@@ -206,9 +208,8 @@ function updateTools() {
     button.classList.toggle('over-budget', !locked && !heightMissing && state.cash < info.cost);
     if (info.visitors) {
       const demand = venueDemand(state, type);
-      button.querySelector('.room-forecast').textContent = demand
-        ? `Prognose ${rentPerHour(info.income * demand)}`
-        : 'Ohne Kundschaft · 0 €/h';
+      const forecast = demand ? `Prognose ${rentPerHour(info.income * demand)}` : 'Ohne Kundschaft · 0 €/h';
+      button.querySelector('.room-forecast').textContent = type === 'club' ? `${forecast} · ${clubNoiseNote}` : forecast;
     } else if (type === 'condo') {
       button.querySelector('.room-forecast').textContent = `Aktueller Verkaufspreis ${money(condoPrice(state, incomeMultiplier(settings)))} · ab ${CONDO_SALE_HOURS} Spielstunden`;
     } else if (type === 'security') {
@@ -729,15 +730,17 @@ function updateRoomDetails() {
   const luxuryFactor = penthouse ? penthouseFactor(state.satisfaction) : 1;
   const coverage = hotel ? serviceCoverage(state) : 1;
   const hotelFactor = hotelServiceFactor(coverage);
-  byId('room-forecast-row').hidden = !penthouse && !info.visitors && factor === 1 && hotelFactor === 1;
+  const noisy = NOISE_SENSITIVE.includes(room.type) && noisyFloors(state).has(floor);
+  byId('room-forecast-row').hidden = !penthouse && !info.visitors && !noisy && factor === 1 && hotelFactor === 1;
   const measured = info.visitors ? liveStats(traffic).venueFill[venueKey(floor, room)] : undefined;
   const fill = info.visitors ? measured ?? venueDemand(state) : 1;
-  byId('room-forecast').textContent = rentPerHour(rent * factor * fill * hotelFactor * luxuryFactor);
+  byId('room-forecast').textContent = rentPerHour(rent * factor * fill * hotelFactor * luxuryFactor * (noisy ? NOISE_FACTOR : 1));
   const sources = [];
   if (info.visitors) sources.push(measured === undefined ? 'Nachfrageprognose' : 'Gemessene Besuche');
   if (factor !== 1) sources.push('Tagesereignis');
   if (hotelFactor !== 1) sources.push('Hotelbetreuung');
   if (penthouse) sources.push(penthouseRentNote);
+  if (noisy) sources.push(`Nachtclub-Lärm · −${noiseReduction} %`);
   byId('room-rent-source').textContent = sources.join(' · ');
   const security = room.type === 'security';
   byId('room-service-row').hidden = !hotel && !security && room.type !== 'housekeeping';
@@ -752,6 +755,7 @@ function updateRoomDetails() {
   }
   byId('room-club-row').hidden = room.type !== 'club';
   if (room.type === 'club') {
+    byId('room-club-noise').textContent = clubNoiseNote;
     byId('room-club-hours').textContent = CLUB_ARRIVALS.map(minute => tickTimeLabel(minute * TICKS_PER_MINUTE)).join('–');
   }
   byId('room-cinema-row').hidden = room.type !== 'cinema';

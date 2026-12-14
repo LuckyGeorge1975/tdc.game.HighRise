@@ -1,4 +1,4 @@
-import { ROOM_TYPES, allFloors, roomEconomy, roomCenter } from './simulation.js';
+import { ROOM_TYPES, allFloors, roomEconomy, roomCenter, NOISE_FACTOR } from './simulation.js';
 import { liveStats, venueMeasurement } from './traffic.js';
 
 const amount = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
@@ -31,14 +31,14 @@ const coordinates = (floor, x) => `${floor}:${x}`;
 export function heatmapValues(mode, period, state, traffic) {
   if (mode === 'income') {
     const { reliability, venueFill } = liveStats(traffic);
-    return new Map(roomEconomy(state, reliability, venueFill).map(({ floor, room, net, estimated }) => {
+    return new Map(roomEconomy(state, reliability, venueFill).map(({ floor, room, net, estimated, noisy }) => {
       const shown = Math.round(net * 10) / 10;
       const level = shown < 0 ? 'loss' : shown === 0 ? 'zero' : shown <= 15 ? 'low' : 'high';
       return [heatmapRoomKey(floor, room), {
         level,
         value: signedMoney(shown),
         badge: signed(shown),
-        detail: `${signedMoney(net / ROOM_TYPES[room.type].width)} je Baufeld${estimated ? ' · Nachfrage geschätzt' : ''}`,
+        detail: `${signedMoney(net / ROOM_TYPES[room.type].width)} je Baufeld${estimated ? ' · Nachfrage geschätzt' : ''}${noisy ? ` · Nachtclub-Lärm −${Math.round((1 - NOISE_FACTOR) * 100)} %` : ''}`,
       }];
     }));
   }

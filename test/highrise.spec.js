@@ -930,6 +930,7 @@ test('Brand, Dispo und Nachtclub sind im mobilen Arbeitsbereich sichtbar', async
   try {
     const saved = { ...newGame(), speed: 0, cash: -2000, milestone: 4, basements: [[{ type: 'club', start: 0 }]] };
     saved.floors.push([]);
+    saved.floors[2].push({ type: 'club', start: 0 });
     const day = Array.from({ length: 200 }, (_, day) => day).find(day => fire(saved, day));
     saved.hour = day * 24 - 1;
     advanceHour(saved, { waiting: 0, meanPeak: 0, reliability: 1 });
@@ -955,5 +956,12 @@ test('Brand, Dispo und Nachtclub sind im mobilen Arbeitsbereich sichtbar', async
     await page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Nachtclub' }).tap();
     await expect(page.locator('#room-club-hours')).toHaveText('20:30–22:00');
     await expect(page.locator('#room-visits')).toBeVisible();
+    await expect(page.locator('#room-club-noise')).toContainText('−15 %');
+    await page.getByRole('button', { name: 'Raumdetails schließen' }).tap();
+    await page.getByLabel('Ansicht', { exact: true }).selectOption('income');
+    await page.getByLabel('Etage im Turm wählen').selectOption({ label: 'Etage 1' });
+    await page.getByRole('button', { name: 'Etage 1, Feld 8, Wohnung' }).tap();
+    await expect(page.locator('#room-rent-source')).toContainText('Nachtclub-Lärm · −15 %');
+    await expect(page.locator('#room-heatmap-label')).toContainText('Nachtclub-Lärm −15 %');
   } finally { await page.close(); }
 });
