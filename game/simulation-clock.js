@@ -39,7 +39,7 @@ export class SimulationClock {
       if (!--segment.ticks) this.#segments.shift();
       this.pending--;
       executed++;
-      step(at);
+      if (step(at) === false) break;
     }
     return executed;
   }

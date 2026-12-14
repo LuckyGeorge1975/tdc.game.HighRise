@@ -89,6 +89,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .construction { padding: 15px 12px; }
 .construction h2 { margin: 0 3px 14px; }
 .build-list { display: grid; gap: 6px; }
+.build-list .tool[hidden] { display: none; }
 .tower-column { display: grid; gap: 12px; min-width: 0; }
 .tower-actions { padding: 10px 12px; }
 .tower-actions h2 { margin-bottom: 8px; }
@@ -177,8 +178,11 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 }
 .viewport { height: clamp(350px, 50vh, 650px); overflow: auto; background: #203348; }
 .scene {
+  --tower-left: 52px;
+  --tower-right: 40px;
   position: relative; display: flex; justify-content: center; align-items: end;
-  min-width: max(420px, calc(100% + var(--extra-columns, 0) * 24px)); min-height: 100%; padding: 72px 40px 30px 52px; isolation: isolate;
+  min-width: max(420px, calc(100% + var(--extra-columns, 0) * 24px)); min-height: 100%; padding-block: 72px 30px;
+  overflow: clip; isolation: isolate;
   background:
     linear-gradient(#a0c9e212 1px, transparent 1px),
     linear-gradient(90deg, #a0c9e212 1px, transparent 1px),
@@ -186,26 +190,51 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
     linear-gradient(var(--art-scene-sky, #22364d), var(--art-scene-horizon, #334e65));
   background-size: 24px 24px, 24px 24px, cover, cover;
 }
+.tower-stage {
+  --floor-height: 61px;
+  --foundation-height: 10px;
+  /* Das Straßenniveau liegt unter der Lobby und über allen Kellergeschossen. */
+  --below-grade: calc(var(--basement-count, 0) * var(--floor-height) + var(--foundation-height));
+  position: relative; width: 100%; padding-inline: var(--tower-left) var(--tower-right);
+}
+.skyline, .street {
+  position: absolute; z-index: -1; inset-inline: 0; pointer-events: none;
+}
 .skyline {
-  position: absolute; z-index: -1; inset: auto 0 0; height: 240px;
+  bottom: var(--below-grade); height: 240px;
   background: var(--art-skyline) center bottom / max(100%, 840px) auto no-repeat;
 }
-.tower { position: relative; width: min(100%, 820px); }
-.rooftop { display: flex; justify-content: center; align-items: end; position: relative; height: 43px; border-bottom: 5px solid #8a9baa; }
+.street {
+  top: calc(100% - var(--below-grade)); height: max(100%, 100vh);
+  background:
+    repeating-linear-gradient(90deg, transparent 0 23px, #373640 23px 24px) top / 100% 7px no-repeat,
+    linear-gradient(#c0ab91 0 2px, #92847a 2px 7px, #55515b 7px 12px, transparent 12px),
+    repeating-linear-gradient(155deg, #39343a 0 14px, #423a40 14px 15px);
+}
+.tower {
+  --tower-edge: 3px;
+  --tower-columns: repeat(var(--columns, 12), minmax(0, 1fr));
+  position: relative; width: min(100%, 820px); margin-inline: auto;
+}
+.rooftop {
+  display: grid; grid-template-columns: var(--tower-columns); justify-items: center; align-items: end;
+  border-inline: var(--tower-edge) solid transparent; border-bottom: 5px solid #8a9baa;
+}
 .roof-fixture {
-  position: absolute; bottom: 0; left: 8%; width: 54px; height: 38px;
+  grid-column: var(--shaft-column); grid-row: 2; width: min(54px, 160%); height: 38px;
   background: var(--art-roof) center bottom / contain no-repeat;
   pointer-events: none;
 }
 .roof-build {
+  grid-column: 1 / -1; grid-row: 1;
   margin-bottom: 5px; padding: 4px 9px; border: 1px dashed #d1b894; border-radius: 4px;
   text-transform: uppercase; letter-spacing: .05em; font: 700 10px ui-monospace, monospace;
   color: #ffe1be; background: #2c3849;
 }
 .roof-build:hover { background: #634832; }
-.tower-grid { position: relative; border-inline: 3px solid #74879a; box-shadow: 0 10px 29px #0e192c96; }
+.tower-grid { position: relative; border-inline: var(--tower-edge) solid #74879a; box-shadow: 0 10px 29px #0e192c96; }
 .floor {
-  position: relative; display: grid; grid-template-columns: repeat(var(--columns, 12), minmax(0, 1fr)); grid-template-rows: 1fr; height: 61px;
+  position: relative; display: grid; grid-template-columns: var(--tower-columns); grid-template-rows: 1fr; height: var(--floor-height);
   border-bottom: 4px solid var(--art-floor-edge); background: var(--art-floor-wall);
 }
 .floor.ground-floor { height: 70px; border-bottom-color: #a09283; }
@@ -241,7 +270,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   font: 700 9px ui-monospace, monospace; text-transform: uppercase;
 }
 .shaft {
-  z-index: 1; border-inline: 2px solid #7790a3;
+  grid-column: var(--shaft-column); z-index: 1; border-inline: 2px solid #7790a3;
   background: #273b49 var(--art-shaft) center / 100% 100% no-repeat;
 }
 .lift-car {
@@ -283,7 +312,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   background: linear-gradient(#1b2c3cad, #1b2c3c99), var(--art-sky-lobby) center / 100% 100%;
   border-top: 2px solid #f0c96a88; pointer-events: none;
 }
-.foundation { height: 10px; margin: 0 -8px; background: var(--art-foundation); border-top: 2px solid #9a8b7d; box-shadow: 0 8px 14px #131c30ad; }
+.foundation { height: var(--foundation-height); margin: 0 -8px; background: var(--art-foundation); border-top: 2px solid #9a8b7d; box-shadow: 0 8px 14px #131c30ad; }
 
 .operations section { padding: 14px; }
 .operations section + section { border-top: 1px solid var(--line); }
@@ -337,6 +366,19 @@ dialog::backdrop { background: #0a111cbd; }
 dialog h2 { margin-top: 0; padding-right: 30px; }
 dialog p { color: var(--muted); font-size: 14px; line-height: 1.55; }
 dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
+#goal-dialog { max-height: calc(100dvh - 24px); padding: 18px; }
+#goal-dialog h2 { margin: 0 0 6px; padding: 0; font-size: 19px; }
+.goal-dialog-result { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; }
+.goal-dialog-result strong { color: var(--text); }
+#goal-dialog-reward { color: var(--accent); }
+#goal-dialog section { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 12px; }
+#goal-dialog h3 { margin: 0 0 5px; font-size: 14px; }
+#goal-dialog section p, #goal-dialog ul { margin: 0; font-size: 13px; }
+#goal-rooms { padding-left: 18px; }
+#goal-events { list-style: none; padding: 0; }
+#goal-events li + li { margin-top: 7px; }
+#goal-events p { color: var(--muted); line-height: 1.4; }
+#goal-dialog button { min-height: 44px; margin-top: 14px; width: 100%; }
 #settings { width: min(560px, calc(100% - 24px)); }
 .settings-nav { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
 .settings-nav[hidden] { display: none; }
@@ -397,7 +439,7 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
   #drawing-caption { display: none; }
   #tower-nav:not([hidden]) { grid-template-columns: auto minmax(0, 1fr) auto; justify-content: stretch; padding-inline: 8px; }
   .viewport { height: clamp(270px, 40svh, 370px); }
-  .scene { min-width: calc(100% + var(--extra-columns, 0) * 24px); padding: 28px 15px 20px 34px; }
+  .scene { --tower-left: 34px; --tower-right: 15px; min-width: calc(100% + var(--extra-columns, 0) * 24px); padding-block: 28px 20px; }
   .operations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .operations .activity { grid-column: span 2; border-left: 0; border-top: 1px solid var(--line); }
 }
@@ -421,7 +463,7 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
   .tool { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 2px 6px; }
   .tool-icon { grid-row: span 2; }
   .tool b { grid-column: 2; margin-left: 0; }
-  .scene { padding-inline: 26px 9px; }
+  .scene { --tower-left: 26px; --tower-right: 9px; }
   .floor-number { right: calc(100% + 6px); }
   .operations { display: block; }
   .operations section + section { border-top: 1px solid var(--line); border-left: 0; }

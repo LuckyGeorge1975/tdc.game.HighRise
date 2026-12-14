@@ -68,10 +68,6 @@
         <h2 id="construction-title"><span data-icon="hammer"></span>Bauen</h2>
         <div role="group" aria-label="Räume" aria-describedby="room-rent-note">
           <div class="build-list" id="build-list"></div>
-          <details id="locked-rooms" hidden>
-            <summary>Gesperrte Räume</summary>
-            <div class="build-list" id="locked-room-list"></div>
-          </details>
         </div>
         <p id="room-rent-note">Basismiete pro Spielstunde. Die Laden- und Gastro-Prognose berücksichtigt die erwartete Kundschaft.</p>
       </aside>
@@ -117,11 +113,14 @@
           </div>
           <div id="viewport" class="viewport" role="region" aria-label="Baufläche" tabindex="0">
             <div class="scene">
-              <div class="skyline" aria-hidden="true"></div>
-              <div class="tower">
-                <div id="rooftop" class="rooftop"></div>
-                <div id="tower-grid" class="tower-grid"></div>
-                <div class="foundation"></div>
+              <div class="tower-stage">
+                <div class="skyline" aria-hidden="true"></div>
+                <div class="street" aria-hidden="true"></div>
+                <div class="tower">
+                  <div id="rooftop" class="rooftop"></div>
+                  <div id="tower-grid" class="tower-grid"></div>
+                  <div class="foundation"></div>
+                </div>
               </div>
             </div>
           </div>
@@ -266,7 +265,7 @@
           <dl>
             <div><dt>Betrieb</dt><dd id="finance-operating"></dd></div>
             <div><dt>Bau und Abriss</dt><dd id="finance-construction"></dd></div>
-            <div><dt>Kredit und Einmalbuchungen</dt><dd id="finance-one-off"></dd></div>
+            <div><dt>Kredit, Steuern und Einmalbuchungen</dt><dd id="finance-one-off"></dd></div>
           </dl>
         </section>
       </section>
@@ -308,6 +307,25 @@
       <div id="room-sale-row" hidden><dt>Verkauf<small id="room-sale-hint"></small></dt><dd id="room-sale"></dd></div>
     </dl>
     <p id="room-warning" hidden></p>
+  </dialog>
+
+  <dialog id="goal-dialog" aria-labelledby="goal-dialog-title">
+    <h2 id="goal-dialog-title">Stadtziel erreicht</h2>
+    <p class="goal-dialog-result"><strong id="goal-dialog-name"></strong><span id="goal-dialog-reward"></span></p>
+    <section aria-labelledby="goal-rooms-title">
+      <h3 id="goal-rooms-title">Neue Räume</h3>
+      <ul id="goal-rooms"></ul>
+      <p id="goal-rooms-empty" hidden>Keine neuen Räume.</p>
+    </section>
+    <section aria-labelledby="goal-events-title">
+      <h3 id="goal-events-title">Neue Ereignisse</h3>
+      <ul id="goal-events"></ul>
+      <p id="goal-events-empty" hidden>Keine neuen Ereignisse.</p>
+      <p id="goal-events-disabled" hidden>Tagesereignisse sind in diesem Spielstand deaktiviert.</p>
+    </section>
+    <form method="dialog">
+      <button type="submit" class="build-status-button" autofocus>Weiterspielen</button>
+    </form>
   </dialog>
 
   <dialog id="stars-details" aria-labelledby="stars-title">
