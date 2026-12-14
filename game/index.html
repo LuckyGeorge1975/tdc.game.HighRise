@@ -53,6 +53,15 @@
       <span id="vip-event-result" role="status"></span>
     </aside>
 
+    <aside id="fire-event" class="panel day-event" data-compact-target="info-overview-panel" aria-labelledby="fire-title" hidden>
+      <strong id="fire-title">Feuer im Turm</strong>
+      <span id="fire-result"></span>
+    </aside>
+    <aside id="overdraft-info" class="panel day-event" data-compact-target="info-overview-panel" aria-labelledby="overdraft-title" hidden>
+      <strong id="overdraft-title">Dispozinsen</strong>
+      <span id="overdraft-rate"></span>
+    </aside>
+
     <div class="layout" id="layout">
       <aside class="panel construction" id="construction" data-compact-target="build-rooms-panel" aria-labelledby="construction-title">
         <h2 id="construction-title"><span data-icon="hammer"></span>Bauen</h2>
@@ -166,7 +175,7 @@
         <section class="building-services" id="building-services" aria-labelledby="building-services-title" hidden>
           <h2 id="building-services-title"><span data-icon="tower"></span>Gebäudebetrieb</h2>
           <div class="building-service" id="security-summary" hidden>
-            <div class="service-metric"><span>Einbruchschutz</span><strong id="security-coverage"></strong></div>
+            <div class="service-metric"><span>Einbruch- und Brandschutz</span><strong id="security-coverage"></strong></div>
             <p id="security-note"></p>
             <button type="button" class="build-status-button" id="security-plan" hidden>Sicherheit bauen</button>
           </div>
@@ -185,7 +194,7 @@
 
   <nav class="workspace-toolbar" aria-label="Spielbereiche">
     <button type="button" id="build-open" aria-haspopup="dialog" aria-controls="build-sheet" data-icon="hammer">Bauen</button>
-    <button type="button" id="info-open" aria-haspopup="dialog" aria-controls="info-sheet" data-icon="activity">Info<span id="info-marker" hidden> · Ereignis</span></button>
+    <button type="button" id="info-open" aria-haspopup="dialog" aria-controls="info-sheet" data-icon="activity">Info<span id="info-marker" hidden> · Hinweis</span></button>
   </nav>
 
   <dialog class="workspace-sheet" id="build-sheet" aria-labelledby="build-sheet-title">
@@ -234,6 +243,7 @@
       <div><dt id="room-rent-label">Basismiete</dt><dd id="room-rent"></dd></div>
       <div id="room-forecast-row" hidden><dt>Miete vor Abzügen<small id="room-rent-source"></small></dt><dd id="room-forecast"></dd></div>
       <div id="room-visits-row" hidden><dt>Besuche</dt><dd id="room-visits"></dd></div>
+      <div id="room-club-row" hidden><dt>Ankunft der Gäste</dt><dd id="room-club-hours"></dd></div>
       <div id="room-cinema-row" hidden><dt>Nächste Vorstellung</dt><dd id="room-cinema"></dd></div>
       <div id="room-heatmap-row" hidden><dt id="room-heatmap-label"><span></span><small></small></dt><dd id="room-heatmap-value"></dd></div>
       <div id="room-service-row" hidden><dt id="room-service-label"></dt><dd id="room-service"></dd></div>

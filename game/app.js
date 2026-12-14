@@ -17,10 +17,10 @@ import {
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
   starRating, STAR_BONUS, STAR_LEVELS, adjustedHourlyNet,
-  vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
+  overdraftInterest, OVERDRAFT_DAILY_RATE, vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
 } from './simulation.js';
 import {
-  TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes,
+  TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes, CLUB_ARRIVALS,
   syncPopulation, setCars, liveStats, inService, queueOnFloor, venueMeasurement,
   tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
@@ -261,6 +261,20 @@ function updateHud() {
   byId('weekday').textContent = WEEKDAYS[weekdayOf(Math.floor(state.hour / 24))];
   byId('clock').textContent = hourLabel(state.hour);
   byId('cash').textContent = money(state.cash);
+  byId('cash').classList.toggle('overdrawn', state.cash < 0);
+  byId('overdraft-info').hidden = state.cash >= 0;
+  if (state.cash < 0) {
+    byId('overdraft-rate').textContent =
+      `${numbers.format(OVERDRAFT_DAILY_RATE * 100)} % pro Spieltag · ${money(overdraftInterest(state.cash))} beim aktuellen Minus`;
+  }
+  const fire = state.lastFire;
+  const fireToday = fire?.day === Math.floor(state.hour / 24);
+  byId('fire-event').hidden = !fireToday;
+  if (fireToday) {
+    byId('fire-result').textContent = fire.prevented
+      ? 'Die Brandwache hat das Feuer gelöscht.'
+      : `${money(fire.loss)} Schaden · −2 Prozentpunkte Zufriedenheit`;
+  }
   const live = liveStats(traffic);
   const multiplier = incomeMultiplier(settings);
   const rawNet = hourlyNet(state, live.reliability, live.venueFill);
@@ -391,7 +405,7 @@ function updateBuildingServices() {
     const missing = Math.round(servicedFloors * (1 - coverage));
     const stations = Math.ceil(missing / SECURITY_FLOORS);
     byId('security-coverage').textContent = active ? `${Math.round(coverage * 100)} %` : 'Aus';
-    byId('security-note').textContent = !active ? 'Einbruchsereignisse sind deaktiviert.' :
+    byId('security-note').textContent = !active ? 'Einbrüche und Brände sind deaktiviert.' :
       stations === 0 ? 'Der Turm ist vollständig geschützt.' :
       stations === 1 ? 'Für vollen Schutz fehlt eine Sicherheitszentrale.' :
       `Für vollen Schutz fehlen ${stations} Sicherheitszentralen.`;
@@ -727,7 +741,7 @@ function updateRoomDetails() {
   byId('room-rent-source').textContent = sources.join(' · ');
   const security = room.type === 'security';
   byId('room-service-row').hidden = !hotel && !security && room.type !== 'housekeeping';
-  byId('room-service-label').textContent = security ? 'Einbruchschutz im Turm' : 'Hotelbetreuung';
+  byId('room-service-label').textContent = security ? 'Einbruch- und Brandschutz' : 'Hotelbetreuung';
   byId('room-service').textContent = security ? `${Math.round(securityCoverage(state) * 100)} % abgedeckt` :
     hotel ? `${Math.round(100 * coverage)} % abgedeckt` : `Bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels`;
   byId('room-visits-row').hidden = !info.visitors || heatmapMode.value === 'visits';
@@ -735,6 +749,10 @@ function updateRoomDetails() {
     const visits = venueMeasurement(traffic, floor, room);
     const count = value => value === null ? '–' : numbers.format(value);
     byId('room-visits').textContent = `Heute ${count(visits.today)} · Gestern ${count(visits.yesterday)}`;
+  }
+  byId('room-club-row').hidden = room.type !== 'club';
+  if (room.type === 'club') {
+    byId('room-club-hours').textContent = CLUB_ARRIVALS.map(minute => tickTimeLabel(minute * TICKS_PER_MINUTE)).join('–');
   }
   byId('room-cinema-row').hidden = room.type !== 'cinema';
   if (room.type === 'cinema') {

@@ -99,7 +99,7 @@ export function initMobileWorkspace() {
     },
     updateCatalogue,
     updateEvents() {
-      byId('info-marker').hidden = byId('day-event').hidden && byId('vip-event').hidden;
+      byId('info-marker').hidden = ['day-event', 'vip-event', 'fire-event', 'overdraft-info'].every(id => byId(id).hidden);
     },
   };
 }

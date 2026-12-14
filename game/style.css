@@ -68,6 +68,8 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .metric div span { color: var(--muted); font-size: 12px; }
 .metric strong { font: 700 clamp(16px, 2vw, 23px) ui-monospace, monospace; letter-spacing: -.045em; }
 .metric.money strong { color: var(--accent); }
+.metric.money #cash.overdrawn { color: var(--danger); }
+#fire-event, #overdraft-info { border-left-color: var(--danger); }
 #hourly-net { font-size: 11px; color: var(--teal); }
 #hourly-net.warning { color: var(--danger); }
 #debug-indicator {

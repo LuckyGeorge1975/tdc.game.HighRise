@@ -682,11 +682,21 @@ test('Feuer: seltener Tagesschaden, Sicherheitszentralen mindern ihn', () => {
   const fires = days.map(day => fire(state, day)).filter(Boolean);
   assert.ok(fires.length > 5 && fires.length < 60, fires.length);
   assert.ok(fires.every(f => f.damage <= FIRE_MAX_LOSS && f.loss === f.damage && !f.prevented));
+  const day = days.find(day => fire(state, day));
+  const affected = { ...structuredClone(state), hour: day * 24 - 1 };
+  const expectedLoss = fire(affected, day).loss;
+  advanceHour(affected, { waiting: 0, meanPeak: 0, reliability: 1 });
+  assert.deepEqual(loadGame(JSON.stringify(affected)).lastFire, { day, loss: expectedLoss, prevented: false });
+
   for (const f of [1, 2]) state.floors[f] = [];
   const msg = buildRoom(state, 'security', 1, 7); assert.equal(msg, '', msg);
   assert.equal(buildRoom(state, 'security', 2, 7), '');
   const covered = days.map(day => fire(state, day)).filter(Boolean);
   assert.ok(covered.every(f => f.prevented && f.loss === 0));
+  state.hour = day * 24 - 1;
+  advanceHour(state, { waiting: 0, meanPeak: 0, reliability: 1 });
+  assert.deepEqual(state.lastFire, { day, loss: 0, prevented: true });
+
   state.dayEvents = false;
   assert.equal(days.filter(day => fire(state, day)).length, 0);
 });

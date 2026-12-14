@@ -37,6 +37,7 @@ const VENUE_WEIGHTS = { restaurant: 3, cafe: 2, shop: 1, cinema: 0, club: 0, hot
 const SHOWS = { weekday: [18 * 60 + 30, 21 * 60], weekend: [13 * 60, 16 * 60, 18 * 60 + 30, 21 * 60] };
 export const cinemaShowMinutes = day => isWeekend(day) ? SHOWS.weekend : SHOWS.weekday;
 // Nachtclub: Gäste kommen zwischen 20:30 und 22:00 und bleiben 1,5–2 Stunden (vor Mitternacht wieder zu Hause bzw. draußen).
+export const CLUB_ARRIVALS = [20 * 60 + 30, 22 * 60];
 const CLUB_CHANCE = { office: 0.1, flat: 0.2, condo: 0.2, hotel: 0.25, penthouse: 0.3 };
 const CINEMA_CHANCE = { office: 0.18, flat: 0.25, condo: 0.25, hotel: 0.3, penthouse: 0.4 };
 
@@ -273,8 +274,8 @@ function buildPlan(t, p) {
   const clubs = t.venues.filter(v => v.kind === 'club');
   if (clubs.length && random(t) < (CLUB_CHANCE[p.kind] ?? 0)) {
     const { floor, x } = clubs[Math.floor(random(t) * clubs.length)];
-    const start = between(t, 20 * 60 + 30, 22 * 60);
-    legs.push({ at: minutes(start), floor, x }, { at: minutes(start + between(t, 90, 120)), ...(p.kind === 'office' ? out : home) });
+    const start = between(t, ...CLUB_ARRIVALS);
+    legs.push({ at: minutes(start), floor, x }, { at: minutes(Math.min(1439, start + between(t, 90, 120))), ...(p.kind === 'office' ? out : home) });
   }
   if (p.kind === 'office') {
     if (weekend) {

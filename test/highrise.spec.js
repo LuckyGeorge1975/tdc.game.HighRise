@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ROOM_TYPES, GOALS, advanceHour, buildRoom, dayEvent, hourlyNet, newGame as emptyGame, vipVisit } from '../game/simulation.js';
+import { ROOM_TYPES, GOALS, advanceHour, buildRoom, dayEvent, fire, hourlyNet, newGame as emptyGame, vipVisit } from '../game/simulation.js';
 import { createTraffic, tick, TICKS_PER_HOUR, TICKS_PER_MINUTE } from '../game/traffic.js';
 
 // Eingerichteter Beispielturm (früher der Startzustand). Das echte neue Spiel startet leer, siehe letzten Test.
@@ -64,7 +64,7 @@ test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy 
     await close();
     await page.getByRole('button', { name: 'Etage 2, Feld 11, Sicherheit' }).tap();
     await expect(page.locator('#room-rent')).toHaveText('8 €/h');
-    await expect(page.locator('#room-service-label')).toHaveText('Einbruchschutz im Turm');
+    await expect(page.locator('#room-service-label')).toHaveText('Einbruch- und Brandschutz');
     await expect(page.locator('#room-service')).toHaveText('75 % abgedeckt');
     await close();
     await openMobileBuild(page, 'Ausbau');
@@ -922,5 +922,38 @@ test('Mobiler Leerstart hält Turm und Aktionen ohne Seitenscrollen erreichbar',
     await page.getByLabel('Ansicht', { exact: true }).selectOption('normal');
     await expect(page.locator('#tower-actions')).toBeVisible();
     await expect(page.locator('.operations')).toBeVisible();
+  } finally { await page.close(); }
+});
+
+test('Brand, Dispo und Nachtclub sind im mobilen Arbeitsbereich sichtbar', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
+  try {
+    const saved = { ...newGame(), speed: 0, cash: -2000, milestone: 4, basements: [[{ type: 'club', start: 0 }]] };
+    saved.floors.push([]);
+    const day = Array.from({ length: 200 }, (_, day) => day).find(day => fire(saved, day));
+    saved.hour = day * 24 - 1;
+    advanceHour(saved, { waiting: 0, meanPeak: 0, reliability: 1 });
+    await page.addInitScript(game => {
+      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', JSON.stringify(game));
+    }, saved);
+    await page.goto('./');
+    await expect(page.locator('#info-marker')).toBeVisible();
+    await expect(page.locator('#cash')).toHaveClass('overdrawn');
+    await openMobileInfo(page);
+    await expect(page.locator('#overdraft-info')).toContainText('3 % pro Spieltag');
+    await expect(page.locator('#fire-result')).toContainText('Schaden');
+    await closeMobileInfo(page);
+    await page.reload();
+    await openMobileInfo(page);
+    await expect(page.locator('#fire-result')).toContainText('Schaden');
+    await page.getByRole('tab', { name: 'Betrieb' }).tap();
+    await expect(page.locator('#security-summary')).toContainText('Einbruch- und Brandschutz');
+    await closeMobileInfo(page);
+
+    await page.getByLabel('Etage im Turm wählen').selectOption({ label: 'Untergeschoss 1' });
+    await expect(page.locator('.room.club')).toHaveCSS('background-image', /room-club\.png/);
+    await page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Nachtclub' }).tap();
+    await expect(page.locator('#room-club-hours')).toHaveText('20:30–22:00');
+    await expect(page.locator('#room-visits')).toBeVisible();
   } finally { await page.close(); }
 });
