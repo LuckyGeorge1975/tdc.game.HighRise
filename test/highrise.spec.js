@@ -952,7 +952,7 @@ test('Brand, Dispo und Nachtclub sind im mobilen Arbeitsbereich sichtbar', async
     await closeMobileInfo(page);
 
     await page.getByLabel('Etage im Turm wählen').selectOption({ label: 'Untergeschoss 1' });
-    await expect(page.locator('.room.club')).toHaveCSS('background-image', /room-club\.png/);
+    await expect(page.locator('#tower-level--1 .room.club')).toHaveCSS('background-image', /room-club\.png/);
     await page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Nachtclub' }).tap();
     await expect(page.locator('#room-club-hours')).toHaveText('20:30–22:00');
     await expect(page.locator('#room-visits')).toBeVisible();
