@@ -386,6 +386,16 @@ export function cycleRentPolicy(state) {
   return '';
 }
 
+// Gebäudeversicherung: Eine laufende Prämie (5 € + 0,70 € je Raum und Stunde) übernimmt 60 % der Schäden aus Feuer und Einbruch.
+export const INSURANCE_COVER = 0.6;
+export const insurancePremium = state => state.insured ? Math.round(5 + allRooms(state).length * 0.7) : 0;
+export const insuredLoss = (state, loss) => state.insured ? Math.round(loss * (1 - INSURANCE_COVER)) : loss;
+export function toggleInsurance(state) {
+  state.insured = !state.insured;
+  appendEvent(state, state.insured ? 'Gebäudeversicherung abgeschlossen: 60 % der Feuer- und Einbruchschäden sind gedeckt.' : 'Gebäudeversicherung gekündigt.');
+  return '';
+}
+
 // Dispo: Rutscht die Kasse ins Minus (z. B. durch Unterhalt), berechnet die Bank täglich Zinsen auf die Schulden.
 export const OVERDRAFT_DAILY_RATE = 0.03;
 export const overdraftInterest = cash => cash < 0 ? Math.max(1, Math.round(-cash * OVERDRAFT_DAILY_RATE)) : 0;
@@ -479,7 +489,7 @@ export function hourlyNet(state, reliability = 1, venueFill) {
     upkeep += room.upkeep;
   }
   return Math.round(rent * reliability * (0.55 + state.satisfaction / 200)) -
-    ((state.floors.length - bottomFloor(state)) * 3 + state.lift * 4 + state.express * 6 + upkeep);
+    ((state.floors.length - bottomFloor(state)) * 3 + state.lift * 4 + state.express * 6 + upkeep + insurancePremium(state));
 }
 
 // Verkauft Eigentumswohnungen, die lange genug fertig sind, solange der Turm einen guten Ruf hat.
@@ -562,6 +572,7 @@ export function advanceHour(state, live, options = {}) {
       appendEvent(state, `VIP-Besuch: Der Promi war unzufrieden, schlechte Presse (ab ${VIP_MIN_SATISFACTION} % Zufriedenheit zahlt er).`);
     }
     const blaze = fire(state);
+    if (blaze) blaze.loss = insuredLoss(state, blaze.loss);
     if (blaze) state.lastFire = { day, loss: blaze.loss, prevented: blaze.prevented };
     if (blaze?.prevented) appendEvent(state, 'Feuer im Turm: Die Brandwache hat es sofort gelöscht.');
     else if (blaze) {
@@ -572,6 +583,7 @@ export function advanceHour(state, live, options = {}) {
     const theft = burglary(state);
     if (theft?.prevented) appendEvent(state, 'Einbruchsversuch: Der Sicherheitsdienst hat die Täter gestellt.');
     else if (theft) {
+      theft.loss = insuredLoss(state, theft.loss);
       state.cash -= theft.loss;
       appendEvent(state, `Einbruch in der Nacht: −${theft.loss.toLocaleString('de-DE')} €. Eine Sicherheitszentrale deckt ${SECURITY_FLOORS} Etagen ab.`);
     }
@@ -625,6 +637,7 @@ export function loadGame(raw) {
     saved.dayEvents ??= true;
     saved.condoSales ??= 0;
     if (!(Number.isSafeInteger(saved.loan) && saved.loan >= 0 && saved.loan <= LOAN_AMOUNT * (1 + LOAN_FEE))) delete saved.loan;
+    if (typeof saved.insured !== 'boolean') delete saved.insured;
     if (!RENT_POLICIES[saved.rentPolicy]) delete saved.rentPolicy;
     if (!(Number.isSafeInteger(saved.adUntil) && saved.adUntil >= 0)) delete saved.adUntil;
     for (const key of ['dayStartCash', 'lastDayNet']) if (!Number.isSafeInteger(saved[key])) delete saved[key];
