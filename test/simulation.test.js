@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, SHAFT_MOVE_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, importGame, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -926,4 +926,14 @@ test('Steuer: 8 % des Wochengewinns nach Bauausgaben, nur bei Gewinn, danach neu
   assert.equal(taxDue({ taxBase: -500 }), 0);
   assert.equal(taxDue({ taxBase: 10000 }), 10000 * TAX_RATE);
   assert.equal(loadGame(JSON.stringify({ ...newGame(), taxBase: 1234 })).taxBase, 1234);
+});
+
+test('Spielstand-Import: gültige Texte werden geladen, Unsinn wird abgelehnt', () => {
+  const state = { ...newGame(), cash: 12345 };
+  assert.equal(importGame(`  ${JSON.stringify(state)}  `).cash, 12345);
+  assert.equal(importGame('kein json'), null);
+  assert.equal(importGame(''), null);
+  assert.equal(importGame(JSON.stringify({ ...state, floors: 'x' })), null);
+  assert.equal(importGame(JSON.stringify({ ...state, version: 2 })), null);
+  assert.equal(importGame(null), null);
 });
