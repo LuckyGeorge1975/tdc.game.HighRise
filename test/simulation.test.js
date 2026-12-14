@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -798,4 +798,33 @@ test('Tagesbilanz: Veränderung der Kasse seit dem letzten Mitternachtsstand', (
   const loaded = loadGame(JSON.stringify(state));
   assert.equal(loaded.dayStartCash, state.dayStartCash);
   assert.equal(loadGame(JSON.stringify({ ...state, dayStartCash: 'x', lastDayNet: 1.5 })).dayStartCash, undefined);
+});
+
+test('Bankkredit: Bargeld sofort, Tagesraten um Mitternacht, Sondertilgung, nur ein Kredit', () => {
+  const state = newGame();
+  state.dayEvents = false;
+  const cash = state.cash;
+  assert.match(repayLoan(state), /kein Kredit/);
+  assert.equal(takeLoan(state), '');
+  assert.equal(state.cash, cash + LOAN_AMOUNT);
+  assert.equal(state.loan, Math.round(LOAN_AMOUNT * 1.1));
+  assert.match(takeLoan(state), /bereits/);
+  state.hour = 23;
+  const debt = state.loan;
+  advanceHour(state);
+  assert.equal(state.loan, debt - LOAN_INSTALLMENT);
+  assert.ok(state.history.some(event => event.message.startsWith('Kreditrate')));
+  assert.equal(loadGame(JSON.stringify(state)).loan, state.loan);
+  assert.equal(loadGame(JSON.stringify({ ...state, loan: -5 })).loan, undefined);
+  assert.equal(loadGame(JSON.stringify({ ...state, loan: 10 * LOAN_AMOUNT })).loan, undefined);
+  state.cash = 100;
+  assert.match(repayLoan(state), /reicht nicht/);
+  state.cash = 1e6;
+  assert.equal(repayLoan(state), '');
+  assert.equal(state.loan, 0);
+  state.loan = 800;
+  state.hour = 47;
+  advanceHour(state);
+  assert.equal(state.loan, 0);
+  assert.ok(state.history.some(event => event.message.startsWith('Letzte Kreditrate')));
 });
