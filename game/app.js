@@ -1,4 +1,6 @@
 import { initMobileWorkspace } from './mobile-workspace.js';
+import { initStatistics } from './statistics-ui.js';
+import { trafficDayStats } from './statistics.js';
 import { drawIcons } from './icons.js';
 import { activateGraphics } from './graphics.js';
 import { HEATMAP_LEGENDS, HEATMAP_NOTES, heatmapRoomKey, heatmapValues } from './heatmaps.js';
@@ -124,6 +126,27 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
 drawIcons(graphics.icons);
 
 const workspace = initMobileWorkspace();
+let operatingNet = 0;
+const statistics = initStatistics({
+  getData() {
+    const day = Math.floor(state.hour / 24);
+    return {
+      day, operating: operatingNet, yesterdayChange: state.lastDayNet,
+      finance: state.financeStats?.history ?? [],
+      traffic: traffic.statistics.history,
+      today: trafficDayStats(day, traffic.day, traffic.statistics.peak),
+      floorName: floorLabel, ticksPerMinute: TICKS_PER_MINUTE,
+    };
+  },
+  jumpToBottleneck(floor) {
+    workspace.closeInfo();
+    jumpToFloor(floor);
+    byId(`tower-level-${floor}`).classList.add('statistic-target');
+    viewport.scrollIntoView({ block: 'nearest' });
+    viewport.focus({ preventScroll: true });
+    announce(`Engpass · ${floorLabel(floor)}`);
+  },
+});
 byId('build-open').addEventListener('click', () => {
   if (heatmapMode.value !== 'normal') {
     heatmapMode.value = 'normal';
@@ -294,6 +317,7 @@ function updateHud() {
   const rawNet = hourlyNet(state, live.reliability, live.venueFill);
   const stars = starRating(state);
   const net = adjustedHourlyNet(rawNet, stars, multiplier);
+  operatingNet = net;
   byId('hourly-net').textContent = `${net > 0 ? '+' : ''}${money(net)}/h netto`;
   byId('hourly-net').classList.toggle('warning', net < 0);
   const debug = byId('debug-indicator');
@@ -354,6 +378,7 @@ function updateHud() {
   }));
   updateBuildingServices();
   workspace.updateEvents();
+  statistics.refresh();
 }
 
 function updateVipDisplay(stars, multiplier) {
@@ -555,6 +580,7 @@ function updateTowerNav() {
 }
 
 function jumpToFloor(floor) {
+  grid.querySelector('.statistic-target')?.classList.remove('statistic-target');
   if (floor === 0 && !bottomFloor(state)) viewport.scrollTop = viewport.scrollHeight;
   else {
     const row = byId(`tower-level-${floor}`).getBoundingClientRect();
@@ -565,6 +591,7 @@ function jumpToFloor(floor) {
 }
 
 function jumpToRoof() {
+  grid.querySelector('.statistic-target')?.classList.remove('statistic-target');
   viewport.scrollTop = 0;
   setFocus(state.floors.length - 1, leftColumn(state), { focus: false });
 }
@@ -1070,6 +1097,7 @@ function updateTrafficInfo() {
   byId('wait-avg').textContent = info.boardings ? `${minutes.format(info.avgWaitMinutes)} min` : '–';
   byId('in-tower').textContent = `${(info.states.idle ?? 0) + (info.states.walking ?? 0) + waiting + (info.states.riding ?? 0)} Pers.`;
   updateFloorTraffic();
+  statistics.refresh();
   if (heatmapMode.value === 'presence' || heatmapMode.value === 'visits') refreshHeatmap();
   if (roomSheet.open) updateRoomDetails();
 }
@@ -1169,7 +1197,8 @@ initSettingsUI({
 });
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || help.open || starsDialog.open || settingsDialog.open || workspace.isOpen() || roomSheet.open || !selected) return;
+  if (event.key !== 'Escape' || help.open || starsDialog.open || settingsDialog.open || statistics.isOpen() ||
+      workspace.isOpen() || roomSheet.open || !selected) return;
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
 });

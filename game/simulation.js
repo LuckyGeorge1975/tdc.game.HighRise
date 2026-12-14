@@ -1,3 +1,5 @@
+import { closeFinanceDay, recordConstruction, recordOperating, restoreFinanceStats } from './statistics.js';
+
 export const COLUMNS = 12;
 export const SHAFT = 5;
 export const MAX_WINGS = 4;
@@ -175,7 +177,7 @@ function placementProblem(state, width, floor, column) {
 export function buildRoom(state, type, floor, column) {
   const problem = roomProblem(state, type, floor, column);
   if (problem) return problem;
-  state.cash -= ROOM_TYPES[type].cost;
+  recordConstruction(state, -ROOM_TYPES[type].cost);
   floorRooms(state, floor).push(type === 'condo' ? { type, start: column, since: state.hour } : { type, start: column });
   appendEvent(state, `${ROOM_TYPES[type].name} · ${floorName(floor)} eröffnet.`);
   if (type === 'hotel' && serviceCoverage(state) < 1) {
@@ -191,7 +193,7 @@ export function demolishRoom(state, floor, column) {
   rooms.splice(rooms.indexOf(room), 1);
   const key = `${floor}:${room.start}`;
   const refund = room.soldAt === undefined ? Math.floor(ROOM_TYPES[room.type].cost / 2) : 0;   // Verkaufte Wohnungen gehören den Käufern
-  state.cash += refund;
+  recordConstruction(state, refund);
   state.lastDemolition = { floor, room, strikes: state.strikes[key] ?? 0, refund };
   delete state.strikes[key];
   appendEvent(state, `${ROOM_TYPES[room.type].name} · ${floorName(floor)} abgerissen.`);
@@ -205,7 +207,7 @@ export function undoDemolition(state) {
   const info = ROOM_TYPES[room.type];
   if (placementProblem(state, info.width, floor, room.start)) return 'Der frühere Platz ist inzwischen bebaut.';
   if (refund > 0 && state.cash < refund) return 'Das Budget reicht für die Rückzahlung der Abrissgutschrift nicht aus.';
-  state.cash -= refund;
+  recordConstruction(state, -refund);
   floorRooms(state, floor).push(room);
   if (demolition.strikes) state.strikes[`${floor}:${room.start}`] = demolition.strikes;
   delete state.lastDemolition;
@@ -225,7 +227,7 @@ export function evictRoom(state, floor, column) {
 export function buildFloor(state) {
   if (state.floors.length >= MAX_FLOORS) return 'Der Turm hat seine maximale Höhe erreicht.';
   if (state.cash < FLOOR_COST) return 'Das Baubudget reicht nicht aus.';
-  state.cash -= FLOOR_COST;
+  recordConstruction(state, -FLOOR_COST);
   state.floors.push([]);
   appendEvent(state, `Etage ${state.floors.length - 1} gebaut.`);
   return '';
@@ -235,7 +237,7 @@ export function extendWidth(state, side) {
   if (side !== 'west' && side !== 'east') return 'Wähle die linke oder rechte Turmseite.';
   if ((state[side] ?? 0) >= MAX_WINGS) return 'Diese Turmseite ist bereits vollständig ausgebaut.';
   if (state.cash < WING_COST) return 'Das Baubudget reicht nicht aus.';
-  state.cash -= WING_COST;
+  recordConstruction(state, -WING_COST);
   state[side] = (state[side] ?? 0) + 1;
   appendEvent(state, `Der Turm wurde ${side === 'west' ? 'links' : 'rechts'} erweitert.`);
   return '';
@@ -244,7 +246,7 @@ export function extendWidth(state, side) {
 export function digBasement(state) {
   if (-bottomFloor(state) >= MAX_BASEMENTS) return 'Die maximale Kellertiefe ist erreicht.';
   if (state.cash < BASEMENT_COST) return 'Das Baubudget reicht nicht aus.';
-  state.cash -= BASEMENT_COST;
+  recordConstruction(state, -BASEMENT_COST);
   (state.basements ??= []).push([]);
   appendEvent(state, `${floorName(bottomFloor(state))} gebaut.`);
   return '';
@@ -261,7 +263,7 @@ export function shaftProblem(state, column) {
 export function moveShaft(state, column) {
   const problem = shaftProblem(state, column);
   if (problem) return problem;
-  state.cash -= SHAFT_MOVE_COST;
+  recordConstruction(state, -SHAFT_MOVE_COST);
   state.shaft = column;
   appendEvent(state, 'Der Aufzugsschacht wurde versetzt.');
   return '';
@@ -271,7 +273,7 @@ export function upgradeLift(state) {
   if (state.lift >= MAX_LIFT) return 'Der Aufzug ist vollständig ausgebaut.';
   const cost = state.lift * LIFT_COST;
   if (state.cash < cost) return 'Das Baubudget reicht nicht aus.';
-  state.cash -= cost;
+  recordConstruction(state, -cost);
   state.lift++;
   appendEvent(state, `Aufzug auf Stufe ${state.lift} ausgebaut.`);
   return '';
@@ -282,7 +284,7 @@ export function upgradeExpress(state) {
   if (state.floors.length < EXPRESS_MIN_FLOORS) return `Der Schnellaufzug lohnt sich erst ab ${EXPRESS_MIN_FLOORS} Stockwerken.`;
   const cost = EXPRESS_COSTS[state.express];
   if (state.cash < cost) return 'Das Baubudget reicht nicht aus.';
-  state.cash -= cost;
+  recordConstruction(state, -cost);
   state.express++;
   appendEvent(state, state.express === 1 ? 'Schnellaufzug gebaut: Er hält nur im Erdgeschoss und in jeder vierten Etage.' :
     'Zweite Schnellkabine gebaut: Sie fährt im selben Takt und entlastet die Sky-Lobbys.');
@@ -519,7 +521,7 @@ export function advanceHour(state, live, options = {}) {
   const net = hourlyNet(state, live?.reliability, live?.venueFill);
   if (state.adUntil === state.hour) appendEvent(state, 'Die Werbekampagne ist ausgelaufen.');
   const stars = starRating(state);
-  state.cash += adjustedHourlyNet(net, stars, multiplier);
+  recordOperating(state, adjustedHourlyNet(net, stars, multiplier));
   if (stars > (state.stars ?? 0)) appendEvent(state, `${'★'.repeat(stars)} Dein Turm hat jetzt ${stars} ${stars === 1 ? 'Stern' : 'Sterne'}: +${Math.round(STAR_BONUS * stars * 100)} % Ertrag.`);
   state.stars = Math.max(state.stars ?? 0, stars);
   sellCondos(state, live?.reliability ?? 1, multiplier);
@@ -530,6 +532,8 @@ export function advanceHour(state, live, options = {}) {
       state.lastDayNet = delta;
       appendEvent(state, `Tagesbilanz: ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toLocaleString('de-DE')} € gegenüber gestern.`);
     }
+    // Stundenbuchung und Verkauf schließen den Vortag ab. Kreditrate, Zinsen und Ereignisse gehören zum neuen Tag.
+    closeFinanceDay(state, day, state.dayStartCash === undefined ? undefined : state.lastDayNet);
     state.dayStartCash = state.cash;
     appendEvent(state, `Tag ${day + 1} beginnt.`);
     const event = dayEvent(state);
@@ -624,6 +628,9 @@ export function loadGame(raw) {
     if (!RENT_POLICIES[saved.rentPolicy]) delete saved.rentPolicy;
     if (!(Number.isSafeInteger(saved.adUntil) && saved.adUntil >= 0)) delete saved.adUntil;
     for (const key of ['dayStartCash', 'lastDayNet']) if (!Number.isSafeInteger(saved[key])) delete saved[key];
+    if (saved.financeStats !== undefined) {
+      saved.financeStats = restoreFinanceStats(saved.financeStats, Math.floor(saved.hour / 24), saved.dayStartCash);
+    }
     saved.stars = Number.isInteger(saved.stars) && saved.stars >= 0 && saved.stars <= STAR_LEVELS.length ? saved.stars : 0;
     const blaze = saved.lastFire;
     if (!blaze || !Number.isSafeInteger(blaze.day) || blaze.day < 0 || blaze.day > Math.floor(saved.hour / 24) ||
