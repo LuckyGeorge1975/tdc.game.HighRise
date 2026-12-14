@@ -1,3 +1,4 @@
+import { initMobileWorkspace } from './mobile-workspace.js';
 import { drawIcons } from './icons.js';
 import { activateGraphics } from './graphics.js';
 import { HEATMAP_LEGENDS, HEATMAP_NOTES, heatmapRoomKey, heatmapValues } from './heatmaps.js';
@@ -45,8 +46,6 @@ const towerNav = byId('tower-nav');
 const towerFloor = byId('tower-floor');
 const buildSheet = byId('build-sheet');
 const roomSheet = byId('room-sheet');
-const construction = byId('construction');
-const compactView = matchMedia('(max-width: 720px)');
 const floorTraffic = byId('floor-traffic');
 const trafficFloor = byId('traffic-floor');
 const roomButtons = new Map();
@@ -115,33 +114,20 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
     ${info.visitors || type === 'condo' || type === 'security' || type === 'penthouse' ? '<span class="room-forecast"></span>' : ''}`;
   button.addEventListener('click', () => {
     selectTool(type);
-    closeBuildSheet();
+    workspace.closeBuild();
   });
   byId('build-list').append(button);
   roomButtons.set(type, button);
 }
 drawIcons(graphics.icons);
 
-function positionBuildMenu() {
-  if (compactView.matches) buildSheet.append(construction);
-  else {
-    if (buildSheet.open) buildSheet.close();
-    byId('layout').prepend(construction);
-  }
-}
-
-function closeBuildSheet() {
-  if (!buildSheet.open) return;
-  buildSheet.close();
-  viewport.focus({ preventScroll: true });
-}
-
-positionBuildMenu();
-compactView.addEventListener('change', positionBuildMenu);
+const workspace = initMobileWorkspace();
 byId('build-open').addEventListener('click', () => {
-  byId('build-feedback').hidden = true;
-  buildSheet.showModal();
-  (roomButtons.get(selected) ?? roomButtons.get('office')).focus();
+  if (heatmapMode.value !== 'normal') {
+    heatmapMode.value = 'normal';
+    refreshHeatmapControls();
+  }
+  workspace.openBuild(state.floors.length === 1 && !bottomFloor(state) ? 'build-expansion' : 'build-rooms');
 });
 
 function save() {
@@ -243,6 +229,7 @@ function updateTools() {
     button.classList.toggle('over-budget', state.cash < cost);
     button.querySelector('small').textContent = full ? 'Maximum' : money(cost);
   }
+  workspace.updateCatalogue();
   const basements = Math.abs(bottomFloor(state));
   byId('layout-summary').textContent = `${rightColumn(state) - leftColumn(state)} Felder breit · ${basements} Untergeschoss${basements === 1 ? '' : 'e'}`;
   byId('move-shaft').setAttribute('aria-pressed', String(selected === 'shaft'));
@@ -338,6 +325,7 @@ function updateHud() {
     return entry;
   }));
   updateBuildingServices();
+  workspace.updateEvents();
 }
 
 function updateVipDisplay(stars, multiplier) {
@@ -412,12 +400,14 @@ function updateBuildingServices() {
 }
 
 byId('security-plan').addEventListener('click', () => {
+  workspace.closeInfo();
   selectTool('security');
   viewport.scrollIntoView({ block: 'nearest' });
   viewport.focus({ preventScroll: true });
 });
 byId('condo-inspect').addEventListener('click', () => {
   if (!nextCondo) return;
+  workspace.closeInfo();
   jumpToFloor(nextCondo.floor);
   setFocus(nextCondo.floor, nextCondo.column);
   updateRoomDetails();
@@ -530,7 +520,7 @@ function drawTower() {
 
 function updateTowerNav() {
   // Kleine Überstände im Startturm brauchen noch keine eigene Navigation.
-  const rowHeight = byId('tower-level-1').offsetHeight;
+  const rowHeight = (byId('tower-level-1') ?? byId('tower-level-0')).offsetHeight;
   const hide = !bottomFloor(state) && viewport.scrollHeight - viewport.clientHeight < rowHeight;
   if (hide && towerNav.contains(document.activeElement)) viewport.focus({ preventScroll: true });
   towerNav.hidden = hide;
@@ -587,6 +577,7 @@ function addFloor() {
     byId('message').scrollIntoView({ block: 'nearest' });
     return;
   }
+  workspace.closeBuild();
   focusCell = { floor: state.floors.length - 1, column: 0 };
   drawTower();
   getCell(focusCell.floor, 0).focus({ preventScroll: true });
@@ -823,7 +814,10 @@ function changeLayout(result, success, floor) {
   feedback.hidden = !result;
   if (!finishAction(result, success)) return false;
   drawTower();
-  if (floor !== undefined) jumpToFloor(floor);
+  if (floor !== undefined) {
+    workspace.closeBuild();
+    jumpToFloor(floor);
+  }
   return true;
 }
 
@@ -836,20 +830,24 @@ byId('extend-east').addEventListener('click', () => {
 byId('dig-basement').addEventListener('click', () => changeLayout(digBasement(state), 'Untergeschoss gebaut.', bottomFloor(state)));
 byId('move-shaft').addEventListener('click', () => {
   selectTool(selected === 'shaft' ? null : 'shaft');
+  workspace.closeBuild();
   viewport.scrollIntoView({ block: 'nearest' });
   viewport.focus({ preventScroll: true });
 });
 byId('floor-build').addEventListener('click', addFloor);
 byId('express-build').addEventListener('click', () => {
   if (finishAction(upgradeExpress(state), state.express > 1 ? 'Zweite Schnellkabine gebaut.' : 'Schnellaufzug gebaut.')) {
+    workspace.closeBuild();
     drawTower();
   } else byId('message').scrollIntoView({ block: 'nearest' });
 });
 byId('lift-build').addEventListener('click', () => {
-  if (!finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) byId('message').scrollIntoView({ block: 'nearest' });
+  if (finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) workspace.closeBuild();
+  else byId('message').scrollIntoView({ block: 'nearest' });
 });
 byId('demolish').addEventListener('click', () => {
   selectTool(selected === 'demolish' ? null : 'demolish');
+  workspace.closeBuild();
   if (selected === 'demolish') {
     viewport.scrollIntoView({ block: 'nearest' });
     viewport.focus({ preventScroll: true });
@@ -1125,7 +1123,7 @@ initSettingsUI({
 });
 byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || help.open || starsDialog.open || settingsDialog.open || buildSheet.open || roomSheet.open || !selected) return;
+  if (event.key !== 'Escape' || help.open || starsDialog.open || settingsDialog.open || workspace.isOpen() || roomSheet.open || !selected) return;
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
 });
@@ -1140,15 +1138,21 @@ byId('reset').addEventListener('click', () => {
   drawTower();
   updateHud();
   updateTrafficInfo();
-  selectTool('office');
+  selectInitialTool();
   save();
 });
+
+function selectInitialTool() {
+  const empty = state.floors.length === 1 && !bottomFloor(state);
+  selectTool(empty ? null : 'office');
+  if (empty) announce('Baue zuerst ein Stockwerk.');
+}
 
 focusCell.floor = Math.max(1, Math.min(focusCell.floor, state.floors.length - 1));
 startTraffic();
 drawTower();
 updateHud();
-selectTool('office');
+selectInitialTool();
 save();
 updateTrafficInfo();
 if (document.hidden) suspendClock();

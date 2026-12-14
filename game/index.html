@@ -8,9 +8,10 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./residents.css">
+  <link rel="stylesheet" href="./mobile-workspace.css">
   <script type="module" src="./app.js"></script>
 </head>
-<body>
+<body class="game-workspace">
   <header class="masthead">
     <div class="brand"><span class="brand-icon" data-icon="tower"></span><h1>High<span>Rise</span></h1><span class="brand-sub">Turm-Simulation</span></div>
     <div class="controls">
@@ -28,12 +29,12 @@
   <main>
     <div class="overview" aria-label="Kennzahlen">
       <div class="metric money"><span class="metric-icon" data-icon="wallet"></span><div><span>Kontostand</span><strong id="cash"></strong><small id="hourly-net"></small><button type="button" class="build-status-button" id="debug-indicator" aria-haspopup="dialog" aria-controls="settings" hidden></button></div></div>
-      <div class="metric"><span class="metric-icon" data-icon="people"></span><div><span>Belegung</span><strong id="population"></strong></div></div>
+      <div class="metric" data-compact-target="info-metrics"><span class="metric-icon" data-icon="people"></span><div><span>Belegung</span><strong id="population"></strong></div></div>
       <div class="metric"><span class="metric-icon" data-icon="smile"></span><div><span>Zufriedenheit</span><strong id="satisfaction"></strong></div></div>
-      <div class="metric"><span class="metric-icon" data-icon="layers"></span><div><span>Stockwerke</span><div class="floor-metrics"><strong id="floor-count"></strong><button class="build-status-button" type="button" id="stars" aria-haspopup="dialog" aria-controls="stars-details"></button></div></div></div>
+      <div class="metric" data-compact-target="info-metrics"><span class="metric-icon" data-icon="layers"></span><div><span>Stockwerke</span><div class="floor-metrics"><strong id="floor-count"></strong><button class="build-status-button" type="button" id="stars" aria-haspopup="dialog" aria-controls="stars-details"></button></div></div></div>
     </div>
 
-    <section class="panel goal" aria-labelledby="goal-title">
+    <section class="panel goal" data-compact-target="info-overview-panel" aria-labelledby="goal-title">
       <div class="goal-heading">
         <h2><span data-icon="target"></span>Stadtziel</h2>
         <h3 id="goal-title"></h3>
@@ -43,19 +44,25 @@
       <p id="goal-next"></p>
     </section>
 
-    <aside id="day-event" class="panel day-event" aria-labelledby="day-event-title" hidden>
+    <aside id="day-event" class="panel day-event" data-compact-target="info-overview-panel" aria-labelledby="day-event-title" hidden>
       <strong id="day-event-title"></strong>
       <span id="day-event-effect"></span>
     </aside>
-    <aside id="vip-event" class="panel day-event" aria-labelledby="vip-event-title" hidden>
+    <aside id="vip-event" class="panel day-event" data-compact-target="info-overview-panel" aria-labelledby="vip-event-title" hidden>
       <strong id="vip-event-title">VIP-Besuch</strong>
       <span id="vip-event-result" role="status"></span>
     </aside>
 
     <div class="layout" id="layout">
-      <aside class="panel construction" id="construction" aria-labelledby="construction-title">
+      <aside class="panel construction" id="construction" data-compact-target="build-rooms-panel" aria-labelledby="construction-title">
         <h2 id="construction-title"><span data-icon="hammer"></span>Bauen</h2>
-        <div class="build-list" id="build-list" role="group" aria-label="Räume" aria-describedby="room-rent-note"></div>
+        <div role="group" aria-label="Räume" aria-describedby="room-rent-note">
+          <div class="build-list" id="build-list"></div>
+          <details id="locked-rooms" hidden>
+            <summary>Gesperrte Räume</summary>
+            <div class="build-list" id="locked-room-list"></div>
+          </details>
+        </div>
         <p id="room-rent-note">Basismiete pro Spielstunde. Die Laden- und Gastro-Prognose berücksichtigt die erwartete Kundschaft.</p>
       </aside>
 
@@ -71,7 +78,6 @@
               <option value="visits">Besuche</option>
               <option value="presence">Anwesenheit</option>
             </select>
-            <button type="button" id="build-open" aria-haspopup="dialog" aria-controls="build-sheet">Bauen</button>
           </header>
           <div class="heatmap-bar" id="heatmap-bar" hidden>
             <label id="heatmap-period-label" for="heatmap-period" hidden>Zeitraum</label>
@@ -79,8 +85,11 @@
               <option value="yesterday">Gestern</option>
               <option value="today">Heute</option>
             </select>
-            <ul id="heatmap-legend" aria-label="Legende" hidden></ul>
-            <p id="heatmap-note" hidden></p>
+            <details id="heatmap-key" open>
+              <summary>Legende</summary>
+              <ul id="heatmap-legend" aria-label="Legende" hidden></ul>
+              <p id="heatmap-note" hidden></p>
+            </details>
           </div>
           <div class="build-status">
             <div class="build-selection">
@@ -107,11 +116,11 @@
             </div>
           </div>
           <footer class="blueprint-footer">
-            <span class="save-state" id="save-state"></span>
-            <button type="button" class="build-status-button" id="settings-open-mobile" aria-haspopup="dialog" aria-controls="settings">Einstellungen</button>
+            <span class="save-state" id="save-state" data-compact-target="info-links"></span>
+            <button type="button" class="build-status-button" id="settings-open-mobile" data-compact-target="info-links" aria-haspopup="dialog" aria-controls="settings">Einstellungen</button>
           </footer>
         </section>
-        <section class="tower-actions panel" id="tower-actions" aria-labelledby="tower-actions-title">
+        <section class="tower-actions panel" id="tower-actions" data-compact-target="build-expansion-panel" aria-labelledby="tower-actions-title">
           <h2 id="tower-actions-title">Turmausbau</h2>
           <div class="build-actions">
             <button type="button" id="floor-build" class="tool"><span class="tool-icon utility" data-icon="layers"></span><span class="tool-copy"><strong>Stockwerk</strong><small>Über dem Dach</small></span><b id="floor-price"></b></button>
@@ -119,7 +128,7 @@
             <button type="button" id="express-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Schnellaufzug</strong><small id="express-label"></small></span><b id="express-price"></b></button>
             <button type="button" id="demolish" class="tool" aria-pressed="false"><span class="tool-icon utility" data-icon="close"></span><span class="tool-copy"><strong>Abriss</strong><small>Bis zu 50 % Gutschrift</small></span></button>
           </div>
-          <details class="layout-tools">
+          <details class="layout-tools" data-compact-target="build-layout-panel">
             <summary>Grundriss erweitern</summary>
             <p id="layout-summary"></p>
             <div class="layout-actions">
@@ -133,7 +142,7 @@
         </section>
       </div>
 
-      <aside class="panel operations" aria-label="Turmbetrieb">
+      <aside class="panel operations" data-compact-target="info-operations-panel" aria-label="Turmbetrieb">
         <section class="transport">
           <h2><span data-icon="lift"></span>Aufzugsverkehr</h2>
           <div class="transport-row"><span>Wartende</span><strong id="queue"></strong></div>
@@ -166,7 +175,7 @@
             <button type="button" class="build-status-button" id="condo-inspect" hidden>Offenen Verkauf ansehen</button>
           </div>
         </section>
-        <section class="activity">
+        <section class="activity" data-compact-target="info-history-panel">
           <h2><span data-icon="activity"></span>Chronik</h2>
           <ul id="history"></ul>
         </section>
@@ -174,9 +183,47 @@
     </div>
   </main>
 
-  <dialog id="build-sheet" aria-labelledby="construction-title">
-    <form method="dialog"><button class="icon-button dialog-close" aria-label="Baumenü schließen" data-icon="close"></button></form>
+  <nav class="workspace-toolbar" aria-label="Spielbereiche">
+    <button type="button" id="build-open" aria-haspopup="dialog" aria-controls="build-sheet" data-icon="hammer">Bauen</button>
+    <button type="button" id="info-open" aria-haspopup="dialog" aria-controls="info-sheet" data-icon="activity">Info<span id="info-marker" hidden> · Ereignis</span></button>
+  </nav>
+
+  <dialog class="workspace-sheet" id="build-sheet" aria-labelledby="build-sheet-title">
+    <header class="workspace-sheet-header">
+      <h2 id="build-sheet-title">Bauen</h2>
+      <form method="dialog"><button class="icon-button dialog-close" aria-label="Baumenü schließen" data-icon="close"></button></form>
+    </header>
+    <div class="workspace-tabs" role="tablist" aria-label="Bauwerkzeuge">
+      <button type="button" role="tab" id="build-rooms" aria-controls="build-rooms-panel" aria-selected="true">Räume</button>
+      <button type="button" role="tab" id="build-expansion" aria-controls="build-expansion-panel" aria-selected="false" tabindex="-1">Ausbau</button>
+      <button type="button" role="tab" id="build-layout" aria-controls="build-layout-panel" aria-selected="false" tabindex="-1">Grundriss</button>
+    </div>
     <p id="build-feedback" role="status" hidden></p>
+    <div class="workspace-sheet-content">
+      <div role="tabpanel" id="build-rooms-panel" aria-labelledby="build-rooms" tabindex="0"></div>
+      <div role="tabpanel" id="build-expansion-panel" aria-labelledby="build-expansion" tabindex="0" hidden></div>
+      <div role="tabpanel" id="build-layout-panel" aria-labelledby="build-layout" tabindex="0" hidden></div>
+    </div>
+  </dialog>
+
+  <dialog class="workspace-sheet" id="info-sheet" aria-labelledby="info-sheet-title">
+    <header class="workspace-sheet-header">
+      <h2 id="info-sheet-title">Turminfo</h2>
+      <form method="dialog"><button class="icon-button dialog-close" aria-label="Turminfo schließen" data-icon="close"></button></form>
+    </header>
+    <div class="workspace-tabs" role="tablist" aria-label="Turminformationen">
+      <button type="button" role="tab" id="info-overview" aria-controls="info-overview-panel" aria-selected="true">Übersicht</button>
+      <button type="button" role="tab" id="info-operations" aria-controls="info-operations-panel" aria-selected="false" tabindex="-1">Betrieb</button>
+      <button type="button" role="tab" id="info-history" aria-controls="info-history-panel" aria-selected="false" tabindex="-1">Chronik</button>
+    </div>
+    <div class="workspace-sheet-content">
+      <div role="tabpanel" id="info-overview-panel" aria-labelledby="info-overview" tabindex="0">
+        <div class="overview" id="info-metrics" aria-label="Weitere Kennzahlen"></div>
+      </div>
+      <div role="tabpanel" id="info-operations-panel" aria-labelledby="info-operations" tabindex="0" hidden></div>
+      <div role="tabpanel" id="info-history-panel" aria-labelledby="info-history" tabindex="0" hidden></div>
+    </div>
+    <footer id="info-links" class="workspace-sheet-footer"></footer>
   </dialog>
 
   <dialog id="room-sheet" aria-labelledby="room-title">

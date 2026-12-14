@@ -12,6 +12,18 @@ test.beforeEach(async ({ page }) => {
     JSON.stringify({ ...newGame(), speed: 1 }));
 });
 
+async function openMobileBuild(page, tab = 'Räume') {
+  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Bauen' }).getByRole('tab', { name: tab }).click();
+}
+
+async function openMobileInfo(page, tab = 'Übersicht') {
+  await page.locator('#info-open').click();
+  await page.getByRole('dialog', { name: 'Turminfo' }).getByRole('tab', { name: tab }).click();
+}
+
+const closeMobileInfo = page => page.getByRole('button', { name: 'Turminfo schließen' }).click();
+
 test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy sichtbar', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
   try {
@@ -55,6 +67,7 @@ test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy 
     await expect(page.locator('#room-service-label')).toHaveText('Einbruchschutz im Turm');
     await expect(page.locator('#room-service')).toHaveText('75 % abgedeckt');
     await close();
+    await openMobileBuild(page, 'Ausbau');
     await page.locator('#demolish').tap();
     await sold.tap();
     await expect(page.getByRole('status')).toContainText('ohne Gutschrift abgerissen');
@@ -63,16 +76,22 @@ test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy 
     await expect(page.locator('#room-sale')).toHaveText('Verkauft');
     await close();
 
+    await openMobileInfo(page, 'Betrieb');
     const services = page.getByRole('region', { name: 'Gebäudebetrieb' });
     await expect(services.locator('#condo-count')).toHaveText('1 offen · 1 verkauft');
     await expect(services.locator('#security-coverage')).toHaveText('75 %');
+    await closeMobileInfo(page);
+    await openMobileBuild(page, 'Ausbau');
     await page.locator('#demolish').tap();
+    await openMobileInfo(page, 'Betrieb');
     await services.getByRole('button', { name: 'Offenen Verkauf ansehen' }).tap();
     await expect(page.locator('#room-sale')).toHaveText('18.500 €');
     await close();
+    await openMobileInfo(page, 'Betrieb');
     await services.getByRole('button', { name: 'Sicherheit bauen' }).tap();
     await expect(page.locator('#current-tool')).toContainText('Sicherheit');
     await page.getByRole('button', { name: 'Etage 3, Feld 1, freies Feld' }).tap();
+    await openMobileInfo(page, 'Betrieb');
     await expect(services.locator('#security-coverage')).toHaveText('100 %');
     await expect(services.getByRole('button', { name: 'Sicherheit bauen' })).toBeHidden();
   } finally {
@@ -238,13 +257,15 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     await page.getByRole('button', { name: 'Pause', exact: true }).tap();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     expect(await page.locator('.operations').evaluate(panel => panel.scrollWidth)).toBeLessThanOrEqual(296);
+    await openMobileInfo(page);
     await expect(page.locator('#goal-title')).toBeInViewport();
-    await page.getByRole('region', { name: 'Baufläche' }).scrollIntoViewIfNeeded();
+    await closeMobileInfo(page);
     await expect(page.locator('.cell.build-start').first()).toBeInViewport({ ratio: 0.5 });
     await expect(page.getByRole('group', { name: 'Turm-Navigation' })).toBeHidden();
     await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
     const sheet = page.getByRole('dialog', { name: 'Bauen' });
     await expect(sheet).toBeVisible();
+    await sheet.getByText('Gesperrte Räume', { exact: true }).tap();
     for (const price of await page.locator('.construction .tool b').all()) {
       const bounds = await price.boundingBox();
       const card = await price.locator('..').boundingBox();
@@ -348,7 +369,8 @@ test('Raumdetails sind per Touch erreichbar und erhalten das gewählte Bauwerkze
 test('Restaurantname und Sperrhinweis überlappen sich bei 375 Pixeln nicht', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');
-  await page.getByRole('button', { name: 'Bauen', exact: true }).click();
+  await openMobileBuild(page);
+  await page.getByText('Gesperrte Räume', { exact: true }).click();
   const card = page.getByRole('button', { name: /^Restaurant / });
   await expect(card).toBeDisabled();
   await expect(card.locator('b')).toHaveText('Gesperrt');
@@ -565,29 +587,32 @@ test('Tagesereignis, Treppenwege, Kino und Endziel sind im Spiel erkennbar', asy
   await expect(page.locator('#room-rent-source')).toContainText('Hotelbetreuung');
 });
 
-test('Der Schnellaufzug lässt sich zweimal bauen, danach ist der Schacht voll', async ({ page }) => {
+test('Der Schnellaufzug lässt sich aus dem Ausbau-Tab zweimal bauen', async ({ page }) => {
   const game = { ...newGame(), speed: 0, cash: 100000 };
   while (game.floors.length < 9) game.floors.push([]);
   await page.addInitScript(saved => localStorage.setItem('highrise.save.v1', saved), JSON.stringify(game));
-  await page.setViewportSize({ width: 375, height: 812 });
+  await page.setViewportSize({ width: 412, height: 915 });
   await page.goto('./');
-  const actions = page.getByRole('region', { name: 'Turmausbau' });
-  const view = await page.getByRole('region', { name: 'Turmansicht' }).boundingBox();
-  const panel = await actions.boundingBox();
-  expect(panel.y).toBeGreaterThan(view.y + view.height);
+  await openMobileBuild(page, 'Ausbau');
+  const actions = page.locator('#tower-actions');
   const buttons = await actions.getByRole('button').all();
   expect(buttons).toHaveLength(4);
   const positions = await Promise.all(buttons.map(item => item.boundingBox()));
-  expect(new Set(positions.map(item => item.y)).size).toBe(1);
+  expect(new Set(positions.map(item => item.y)).size).toBe(2);
+
   const button = actions.locator('#express-build');
   await expect(button.locator('#express-price')).toHaveText('15.000 €');
   await button.click();
+  await openMobileBuild(page, 'Ausbau');
   await expect(button.locator('#express-label')).toContainText('1 von 2');
   await expect(button.locator('#express-price')).toHaveText('24.000 €');
   await button.click();
+  await openMobileBuild(page, 'Ausbau');
   await expect(button).toBeDisabled();
   await expect(button.locator('#express-price')).toHaveText('Voll');
+  await page.getByRole('button', { name: 'Baumenü schließen' }).click();
   await expect(page.locator('.lift-car.express')).toHaveCount(2);
+  await openMobileInfo(page, 'Betrieb');
   await expect(page.locator('#capacity')).toContainText('2 × Express');
 });
 
@@ -627,12 +652,13 @@ test('Einstellungen: Der Debug-Einnahmen-Faktor wirkt sofort, bleibt nach dem Ne
   expect(await net()).toBe(base);
 });
 
-test('Einstellungen sind auf schmalen Bildschirmen direkt und über die Spielhilfe erreichbar', async ({ page }) => {
+test('Einstellungen sind auf schmalen Bildschirmen über Turminfo und über die Spielhilfe erreichbar', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./');
   await expect(page.locator('#settings-open')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   const dialog = page.getByRole('dialog', { name: 'Einstellungen' });
+  await openMobileInfo(page);
   await page.getByRole('button', { name: 'Einstellungen', exact: true }).click();
   await expect(dialog.getByLabel('Einnahmen-Faktor')).toBeVisible();
   await dialog.getByRole('button', { name: 'Einstellungen schließen' }).click();
@@ -652,12 +678,13 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
       if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', JSON.stringify(game)); }
     }, saved);
     await page.goto('./');
-    await page.getByText('Grundriss erweitern', { exact: true }).tap();
+    await openMobileBuild(page, 'Grundriss');
     await page.locator('#extend-west').tap();
     await page.locator('#extend-east').tap();
     await page.locator('#dig-basement').tap();
     await expect(page.locator('#layout-summary')).toHaveText('14 Felder breit · 1 Untergeschoss');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
+    await openMobileBuild(page, 'Grundriss');
     await page.locator('#move-shaft').tap();
     await page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, freies Feld' }).tap();
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Aufzug' })).toBeVisible();
@@ -678,6 +705,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     saved.floors[2].push({ type: 'office', start: 0 });
     await page.addInitScript(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), saved);
     await page.goto('./');
+    await openMobileInfo(page);
     const rating = page.getByRole('button', { name: /1 von 5 Sternen/ });
     await expect(rating).toBeVisible();
     const expected = new Intl.NumberFormat('de-DE').format(Math.round(hourlyNet(saved) * 1.04));
@@ -699,6 +727,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     await page.goto('./');
     const card = page.getByRole('button', { name: /^Penthouse / });
     await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
+    await page.getByText('Gesperrte Räume', { exact: true }).tap();
     await expect(card).toBeDisabled();
     await expect(card).toContainText('ab Etage 10');
     await expect(card).toContainText('derzeit 60 €/h');
@@ -745,6 +774,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     const close = () => page.getByRole('button', { name: 'Raumdetails schließen' }).tap();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
 
+    await openMobileBuild(page, 'Ausbau');
     await page.locator('#demolish').tap();
     await mode.selectOption({ label: 'Besuche' });
     await expect(page.getByLabel('Zeitraum')).toHaveValue('yesterday');
@@ -772,6 +802,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     await expect(page.locator('#tower-level-1 .room.flat .heatmap-value')).toHaveText(/\d+\/5/);
     await mode.selectOption({ label: 'Normal' });
     await expect(value('cafe')).toBeHidden();
+    await openMobileBuild(page, 'Ausbau');
     await expect(page.locator('#tower-actions')).toBeVisible();
   });
 });
@@ -795,9 +826,12 @@ test('VIP-Ergebnis auf dem Smartphone bleibt nach dem Neuladen bis Mitternacht s
     }, saved);
     const banner = page.getByRole('complementary', { name: 'VIP-Besuch' });
     await page.goto('./');
+    await expect(page.locator('#info-marker')).toBeVisible();
+    await openMobileInfo(page);
     await expect(banner).toContainText('+3.400 € einmalige Prämie');
     await expect(page.locator('#day-event')).toBeVisible();
     await page.reload();
+    await openMobileInfo(page);
     await expect(banner).toContainText('+3.400 € einmalige Prämie');
     await page.locator('#stars').tap();
     const stars = page.getByRole('dialog', { name: 'Sterne-Wertung' });
@@ -808,6 +842,7 @@ test('VIP-Ergebnis auf dem Smartphone bleibt nach dem Neuladen bis Mitternacht s
     const load = async game => {
       await page.evaluate(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), game);
       await page.reload();
+      await openMobileInfo(page);
     };
     await load(press);
     await expect(banner).toContainText('Schlechte Presse · −3 Prozentpunkte');
@@ -826,4 +861,66 @@ test('Ein neues Spiel startet mit Erdgeschoss und Lobby ohne Räume', async ({ p
   await page.goto('./');
   await expect(page.locator('.room')).toHaveCount(0);
   await expect(page.locator('.lobby').first()).toBeVisible();
+});
+
+test('Mobiler Leerstart hält Turm und Aktionen ohne Seitenscrollen erreichbar', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({
+    baseURL, viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true,
+  });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto('./');
+    await page.getByRole('button', { name: 'Pause', exact: true }).tap();
+    const viewport = page.getByRole('region', { name: 'Baufläche' });
+    const checkWorkspace = async () => {
+      const area = await viewport.boundingBox();
+      expect(area.height).toBeGreaterThan(500);
+      expect(await page.evaluate(() => ({
+        height: document.documentElement.scrollHeight, width: document.documentElement.scrollWidth, top: window.scrollY,
+      }))).toEqual({ height: 915, width: 412, top: 0 });
+    };
+    await checkWorkspace();
+    await expect(page.getByRole('button', { name: 'Bauen', exact: true })).toBeInViewport();
+    await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
+    const sheet = page.getByRole('dialog', { name: 'Bauen' });
+    const expansion = sheet.getByRole('tab', { name: 'Ausbau' });
+    await expect(expansion).toHaveAttribute('aria-selected', 'true');
+    await expect(sheet.locator('#floor-build')).toBeInViewport();
+    await sheet.locator('#floor-build').tap();
+    await expect(sheet).toBeHidden();
+
+    await openMobileBuild(page);
+    await expect(sheet.getByRole('button', { name: /^Büro / })).toBeInViewport();
+    await expect(sheet.getByRole('button', { name: /^Hotel / })).toBeHidden();
+    await sheet.getByRole('button', { name: /^Büro / }).tap();
+    await page.getByRole('button', { name: 'Etage 1, Feld 1, freies Feld' }).tap();
+    await page.getByRole('button', { name: 'Etage 1, Feld 1, Büro' }).tap();
+    await expect(page.getByRole('dialog', { name: 'Büro · Etage 1' })).toBeVisible();
+    await page.getByRole('button', { name: 'Raumdetails schließen' }).tap();
+
+    await openMobileInfo(page);
+    const info = page.getByRole('dialog', { name: 'Turminfo' });
+    await info.getByRole('tab', { name: 'Übersicht' }).press('ArrowRight');
+    await expect(info.getByRole('tab', { name: 'Betrieb' })).toBeFocused();
+    await expect(info.getByRole('heading', { name: 'Aufzugsverkehr' })).toBeVisible();
+    await info.getByRole('tab', { name: 'Chronik' }).tap();
+    await expect(info.getByRole('heading', { name: 'Chronik' })).toBeVisible();
+    await closeMobileInfo(page);
+    await checkWorkspace();
+
+    await page.getByLabel('Ansicht', { exact: true }).selectOption('income');
+    await expect(page.getByRole('list', { name: 'Legende' })).toBeHidden();
+    await page.getByText('Legende', { exact: true }).tap();
+    await expect(page.getByRole('list', { name: 'Legende' })).toBeVisible();
+    expect(errors).toEqual([]);
+
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await expect(page.locator('#construction')).toBeVisible();
+    await expect(page.locator('#goal-title')).toBeVisible();
+    await expect(page.locator('#tower-actions')).toBeHidden();
+    await page.getByLabel('Ansicht', { exact: true }).selectOption('normal');
+    await expect(page.locator('#tower-actions')).toBeVisible();
+    await expect(page.locator('.operations')).toBeVisible();
+  } finally { await page.close(); }
 });
