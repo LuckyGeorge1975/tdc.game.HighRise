@@ -396,6 +396,12 @@ export function toggleInsurance(state) {
   return '';
 }
 
+// Steuer: Alle 7 Tage (am Wochenwechsel) werden 8 % des Betriebsgewinns der Woche fällig. Bauausgaben mindern den Gewinn,
+// ein Verlust wird nicht in die nächste Woche übertragen. `state.taxBase` sammelt Betriebsergebnis minus Bauausgaben.
+export const TAX_RATE = 0.08;
+export const TAX_PERIOD_DAYS = 7;
+export const taxDue = state => Math.round(Math.max(0, state.taxBase ?? 0) * TAX_RATE);
+
 // Dispo: Rutscht die Kasse ins Minus (z. B. durch Unterhalt), berechnet die Bank täglich Zinsen auf die Schulden.
 export const OVERDRAFT_DAILY_RATE = 0.03;
 export const overdraftInterest = cash => cash < 0 ? Math.max(1, Math.round(-cash * OVERDRAFT_DAILY_RATE)) : 0;
@@ -571,6 +577,14 @@ export function advanceHour(state, live, options = {}) {
       state.lastVipVisit = { day, bonus: 0, satisfactionLoss };
       appendEvent(state, `VIP-Besuch: Der Promi war unzufrieden, schlechte Presse (ab ${VIP_MIN_SATISFACTION} % Zufriedenheit zahlt er).`);
     }
+    if (day > 0 && day % TAX_PERIOD_DAYS === 0) {
+      const tax = taxDue(state);
+      state.taxBase = 0;
+      if (tax > 0) {
+        state.cash -= tax;
+        appendEvent(state, `Steuerbescheid: −${tax.toLocaleString('de-DE')} € (${Math.round(TAX_RATE * 100)} % des Wochengewinns nach Bauausgaben).`);
+      }
+    }
     const blaze = fire(state);
     if (blaze) blaze.loss = insuredLoss(state, blaze.loss);
     if (blaze) state.lastFire = { day, loss: blaze.loss, prevented: blaze.prevented };
@@ -637,6 +651,7 @@ export function loadGame(raw) {
     saved.dayEvents ??= true;
     saved.condoSales ??= 0;
     if (!(Number.isSafeInteger(saved.loan) && saved.loan >= 0 && saved.loan <= LOAN_AMOUNT * (1 + LOAN_FEE))) delete saved.loan;
+    if (!Number.isSafeInteger(saved.taxBase)) delete saved.taxBase;
     if (typeof saved.insured !== 'boolean') delete saved.insured;
     if (!RENT_POLICIES[saved.rentPolicy]) delete saved.rentPolicy;
     if (!(Number.isSafeInteger(saved.adUntil) && saved.adUntil >= 0)) delete saved.adUntil;

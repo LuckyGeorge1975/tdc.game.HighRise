@@ -22,11 +22,13 @@ export function restoreFinanceStats(saved, day, dayStartCash) {
 
 export function recordConstruction(state, amount) {
   state.cash += amount;
+  state.taxBase = (state.taxBase ?? 0) + amount;
   if (state.financeStats?.current) state.financeStats.current.construction += amount;
 }
 
 export function recordOperating(state, amount) {
   state.cash += amount;
+  state.taxBase = (state.taxBase ?? 0) + amount;
   if (state.financeStats?.current) state.financeStats.current.operating += amount;
 }
 
