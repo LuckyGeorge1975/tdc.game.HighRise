@@ -5,7 +5,7 @@ export const WING_COST = 3000;
 export const MAX_BASEMENTS = 3;
 export const BASEMENT_COST = 7000;
 export const SHAFT_MOVE_COST = 4000;
-export const BASEMENT_TYPES = ['shop', 'cafe', 'restaurant', 'cinema', 'club', 'security', 'housekeeping'];
+export const BASEMENT_TYPES = ['shop', 'cafe', 'restaurant', 'cinema', 'club', 'parking', 'security', 'housekeeping'];
 export const shaftColumn = state => state.shaft ?? SHAFT;
 export const leftColumn = state => -(state.west ?? 0);
 export const rightColumn = state => COLUMNS + (state.east ?? 0);
@@ -40,6 +40,7 @@ export const ROOM_TYPES = {
   security: { name: 'Sicherheit', width: 2, cost: 5000, income: 0, upkeep: 8, people: 2, icon: 'security', tag: 'Service', available: 4 },
   housekeeping: { name: 'Hausmeister', width: 2, cost: 4000, income: 0, upkeep: 6, people: 2, icon: 'housekeeping', tag: 'Service', available: 4 },
   penthouse: { name: 'Penthouse', width: 3, cost: 28000, income: 150, people: 3, icon: 'penthouse', tag: 'Luxus', available: 5, minFloor: 10 },
+  parking: { name: 'Tiefgarage', width: 4, cost: 8000, income: 30, people: 1, icon: 'parking', tag: 'Service', available: 3, basementOnly: true },
   club: { name: 'Nachtclub', width: 3, cost: 11000, income: 75, people: 3, icon: 'club', tag: 'Nachtleben', available: 4, visitors: 40 },
   cinema: { name: 'Kino', width: 4, cost: 14000, income: 90, people: 4, icon: 'cinema', tag: 'Kultur', available: 5, visitors: 60 },
 };
@@ -152,6 +153,7 @@ export function roomProblem(state, type, floor, column) {
   const room = ROOM_TYPES[type];
   if (state.milestone + 1 < room.available) return `Schließe zuerst das Stadtziel „${GOALS[room.available - 2].title}“ ab.`;
   if (room.minFloor && floor < room.minFloor) return `${room.name}s gibt es erst ab Etage ${room.minFloor}.`;
+  if (room.basementOnly && floor >= 0) return `${room.name}n gehören ins Untergeschoss.`;
   if (floor < 0 && !BASEMENT_TYPES.includes(type)) return 'Im Untergeschoss sind Handel, Gastronomie, Kino und Service möglich.';
   const problem = placementProblem(state, room.width, floor, column);
   if (problem) return problem;
@@ -387,18 +389,24 @@ export function noisyFloors(state) {
   }
   return floors;
 }
+// Tiefgaragen (nur im Untergeschoss): Jede steigert die Mieten von Büros, Hotels und Penthäusern um 4 % (höchstens drei zählen).
+export const PARKING_BONUS = 0.04;
+export const PARKING_MAX = 3;
+export const PARKING_BENEFICIARIES = ['office', 'hotel', 'penthouse'];
+export const parkingFactor = state => 1 + PARKING_BONUS * Math.min(PARKING_MAX, allRooms(state).filter(room => room.type === 'parking').length);
 export function roomEconomy(state, reliability = 1, venueFill) {
   const demand = venueDemand(state);
   const event = dayEvent(state);
   const hotelService = hotelServiceFactor(serviceCoverage(state));
   const reputation = 0.55 + state.satisfaction / 200;
   const noisy = noisyFloors(state);
+  const parking = parkingFactor(state);
   return allFloors(state).flatMap(([floor, rooms]) => rooms.map(room => {
     const info = ROOM_TYPES[room.type];
     const measured = info.visitors ? venueFill?.[venueKey(floor, room)] : undefined;
     const rawRent = (room.soldAt === undefined ? info.income : info.soldIncome ?? info.income) *
       (event?.factor[room.type] ?? 1) * (room.type === 'penthouse' ? penthouseFactor(state.satisfaction) : 1) *
-      (room.type === 'hotel' ? hotelService : 1) *
+      (room.type === 'hotel' ? hotelService : 1) * (PARKING_BENEFICIARIES.includes(room.type) ? parking : 1) *
       (noisy.has(floor) && NOISE_SENSITIVE.includes(room.type) ? NOISE_FACTOR : 1) *
       (info.visitors ? measured ?? demand : 1);
     const upkeep = info.upkeep ?? 0;
@@ -533,7 +541,7 @@ export function loadGame(raw) {
         if (!room || !Object.hasOwn(ROOM_TYPES, room.type) || !Number.isInteger(room.start) || room.start < leftColumn(saved) ||
             [room.since, room.soldAt].some(hour => hour !== undefined && !(Number.isSafeInteger(hour) && hour >= 0)) ||
             room.start + ROOM_TYPES[room.type].width > rightColumn(saved) ||
-            (level < 0 && !BASEMENT_TYPES.includes(room.type))) return newGame();
+            (level < 0 && !BASEMENT_TYPES.includes(room.type)) || (level >= 0 && ROOM_TYPES[room.type].basementOnly)) return newGame();
         for (let cell = room.start; cell < room.start + ROOM_TYPES[room.type].width; cell++) {
           if (occupied.has(cell)) return newGame();
           occupied.add(cell);
