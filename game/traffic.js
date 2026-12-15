@@ -6,7 +6,7 @@
 // Traffic-State liegt, damit gleiche Seeds gleiche Tage ergeben.
 //
 // Zeit: 1 Tick = 10 Spielsekunden, 1 Tag = 8640 Ticks.
-import { SHAFT, extraShafts, ROOM_TYPES, allFloors, leftColumn, rightColumn, bottomFloor, shaftColumn, roomCenter, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
+import { SHAFT, extraShafts, ROOM_TYPES, allFloors, leftColumn, rightColumn, bottomFloor, mainShaftTop, shaftColumn, roomCenter, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
 import { captureQueuePeak, closeTrafficDay, newTrafficStats, restoreTrafficStats } from './statistics.js';
 
 export const TICKS_PER_MINUTE = 6;
@@ -103,6 +103,7 @@ function syncShaftCars(t, game) {
   const shafts = extraShafts(game);
   t.cols = [shaftColumn(game), ...shafts.map(shaft => shaft.column)];
   t.ranges = shafts.map(shaft => ({ from: shaft.from, to: shaft.to }));
+  t.mainRange = { from: bottomFloor(game), to: mainShaftTop(game) };
   for (const car of [...t.cars]) {
     if (!car.shaft || car.shaft <= shafts.length) continue;
     for (const id of car.load) {
@@ -182,7 +183,8 @@ export function restoreTraffic(game, saved) {
     const inTransit = ['walking', 'waiting', 'riding'].includes(person.state);
     if (inTransit ? !validLeg(person.leg) : person.leg !== null) return null;
     if (person.via !== undefined && person.via !== null && (!inTransit || !validFloor(person.via))) return null;
-    for (const hop of [person.ride, person.rest]) {
+    if (person.rest && !Array.isArray(person.rest)) person.rest = [person.rest];   // ältere Spielstände: genau ein weiterer Schacht
+    for (const hop of [person.ride, ...(person.rest ?? [])]) {
       if (hop !== undefined && hop !== null && (!inTransit || !isIntegerBetween(hop.shaft, 0, extraShafts(game).length) || !validFloor(hop.to))) return null;
     }
     if (person.state === 'walking' && !['toShaft', 'final'].includes(person.stage)) return null;
@@ -419,34 +421,59 @@ function routeVia(t, from, to) {
   return Math.floor(outer / EXPRESS_EVERY) * EXPRESS_EVERY;
 }
 
-// Routenwahl mit Zwischenaufzügen: Hauptschacht allein, ein Zwischenaufzug direkt, Hauptschacht + Zwischenaufzug oder umgekehrt.
-// Liefert die Fahrten ([{ shaft, to }, …]) oder null, wenn der Hauptschacht allein am günstigsten ist (oder es keine Zwischenaufzüge gibt).
+// Routenwahl über beliebig viele Schächte (Dijkstra über „Schacht k, Etage f“): Der Hauptschacht reicht nur MAX_SHAFT_SPAN Etagen hoch,
+// darüber geht es mit Umstiegen (auch von Zwischenaufzug zu Zwischenaufzug). Liefert die Fahrten ([{ shaft, to }, …]) oder null, wenn der
+// Hauptschacht allein am günstigsten ist, es keine Route gibt (ältere Türme) oder keine Zwischenaufzüge existieren.
 export function planRoute(t, a, b, x0, x1) {
   if (!t.ranges?.length) return null;
-  const main = t.cols[0];
+  const spans = [t.mainRange ?? { from: -Infinity, to: Infinity }, ...t.ranges];
   const walk = (from, to) => Math.abs(from - to) * WALK_COST;
-  // Wartende vor der Tür verlängern die Fahrt: Wer auf der Etage schon viele warten sieht, weicht eher auf den anderen Schacht aus.
+  // Wartende vor der Tür verlängern die Fahrt: Wer auf der Etage schon viele warten sieht, weicht eher auf einen anderen Schacht aus.
   const crowd = (shaft, floor) => queueAt(t, shaft, floor).length * CROWD_COST;
-  let best = { cost: walk(x0, main) + RIDE_COST + crowd(0, a) + Math.abs(a - b) + walk(main, x1), rides: null };
-  const clamp = (floor, range) => Math.max(range.from, Math.min(range.to, floor));
-  const consider = (cost, rides) => { if (cost < best.cost - 1e-9) best = { cost, rides }; };
-  t.ranges.forEach((range, index) => {
-    const k = index + 1;
-    const column = t.cols[k];
-    const inside = floor => floor >= range.from && floor <= range.to;
-    if (inside(a) && inside(b)) consider(walk(x0, column) + RIDE_COST + crowd(k, a) + Math.abs(a - b) + walk(column, x1), [{ shaft: k, to: b }]);
-    if (inside(b) && !inside(a)) {
-      const f = clamp(a, range);
-      consider(walk(x0, main) + RIDE_COST + crowd(0, a) + Math.abs(a - f) + walk(main, column) + RIDE_COST + crowd(k, f) + Math.abs(f - b) + walk(column, x1),
-        [{ shaft: 0, to: f }, { shaft: k, to: b }]);
-    }
-    if (inside(a) && !inside(b)) {
-      const g = clamp(b, range);
-      consider(walk(x0, column) + RIDE_COST + crowd(k, a) + Math.abs(a - g) + walk(column, main) + RIDE_COST + crowd(0, g) + Math.abs(g - b) + walk(main, x1),
-        [{ shaft: k, to: g }, { shaft: 0, to: b }]);
-    }
-  });
-  return best.rides;
+  const lowest = Math.max(spans[0].from, -64);
+  const highest = Math.min(Math.max(...spans.map(span => span.to)), 256);
+  const dist = new Map();
+  const prev = new Map();
+  const done = new Set();
+  const expand = (column, floor, cost, from) => {
+    spans.forEach((span, shaft) => {
+      if (floor < span.from || floor > span.to || (from && from.shaft === shaft)) return;
+      const base = cost + walk(column, t.cols[shaft]) + RIDE_COST + crowd(shaft, floor) + 1e-3;   // jeder Umstieg kostet etwas mehr: gleiche Wege bevorzugen weniger Fahrten
+      for (let to = Math.max(span.from, lowest); to <= Math.min(span.to, highest); to++) {
+        if (to === floor) continue;
+        const total = base + Math.abs(floor - to);
+        const key = `${shaft}:${to}`;
+        if (total < (dist.get(key) ?? Infinity) - 1e-9) {
+          dist.set(key, total);
+          prev.set(key, { from, floor });
+        }
+      }
+    });
+  };
+  expand(x0, a, 0, null);
+  for (;;) {
+    let key = null;
+    for (const [k, d] of dist) if (!done.has(k) && (key === null || d < dist.get(key))) key = k;
+    if (key === null) break;
+    done.add(key);
+    const [shaft, floor] = key.split(':').map(Number);
+    expand(t.cols[shaft], floor, dist.get(key), { shaft, key });
+  }
+  let best = null;
+  for (const [key, d] of dist) {
+    const [shaft, floor] = key.split(':').map(Number);
+    if (floor !== b) continue;
+    const total = d + walk(t.cols[shaft], x1);
+    if (!best || total < best.total - 1e-9) best = { key, total };
+  }
+  if (!best) return null;
+  const rides = [];
+  for (let key = best.key; key;) {
+    const [shaft, to] = key.split(':').map(Number);
+    rides.unshift({ shaft, to });
+    key = prev.get(key).from?.key ?? null;
+  }
+  return rides.length === 1 && rides[0].shaft === 0 ? null : rides;
 }
 
 function startTrip(t, p, leg) {
@@ -462,7 +489,10 @@ function startTrip(t, p, leg) {
   }
   const route = planRoute(t, p.floor, leg.floor, p.x, leg.x);
   p.via = route ? null : routeVia(t, p.floor, leg.floor);
-  if (route) [p.ride, p.rest = null] = route;
+  if (route) {
+    p.ride = route[0];
+    p.rest = route.length > 1 ? route.slice(1) : null;
+  }
   p.stage = 'toShaft';
   p.timer = walkTicks(t, p.x - t.cols[p.ride?.shaft ?? 0]);
 }
@@ -617,9 +647,9 @@ function openDoors(t, car) {
     const p = byId(t, id);
     p.floor = car.floor;
     p.x = column;
-    if (p.rest) {                                     // Umstieg auf den nächsten Schacht: zu Fuß zur anderen Spalte
-      p.ride = p.rest;
-      p.rest = null;
+    if (p.rest?.length) {                             // Umstieg auf den nächsten Schacht: zu Fuß zur anderen Spalte
+      p.ride = p.rest.shift();
+      if (!p.rest.length) p.rest = null;
       p.state = 'walking';
       p.stage = 'toShaft';
       p.timer = walkTicks(t, column - t.cols[p.ride.shaft]);

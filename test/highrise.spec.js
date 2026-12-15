@@ -757,6 +757,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     await expect(card).toContainText('derzeit 60 €/h');
 
     while (saved.floors.length <= 10) saved.floors.push([]);
+    saved.shafts = [{ column: 8, from: 8, to: 10 }];                       // Etage 10 liegt über der Reichweite des Hauptschachts
     await page.evaluate(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), saved);
     await page.reload();
     await page.getByRole('button', { name: 'Bauen', exact: true }).tap();

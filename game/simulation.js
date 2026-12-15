@@ -18,6 +18,9 @@ export const SHAFT_MIN_SPAN = 3;       // mindestens 3 bediente Etagen (to − f
 export const SHAFT_BASE_COST = 8000;
 export const SHAFT_FLOOR_COST = 1000;
 export const SHAFT_UPKEEP = 4;
+// Kein Schacht ist beliebig hoch: Jede Kabine bedient höchstens MAX_SHAFT_SPAN Etagen. Der Hauptschacht reicht vom tiefsten Geschoss
+// MAX_SHAFT_SPAN Etagen nach oben; darüber braucht jede Etage einen Zwischenaufzug (Umstieg in einer Etage, die beide bedienen).
+export const MAX_SHAFT_SPAN = 10;
 export const extraShafts = state => state.shafts ?? [];
 export const shaftCost = (from, to) => SHAFT_BASE_COST + SHAFT_FLOOR_COST * (to - from + 1);
 export const shaftCapFloor = (state, shaft) => shaft.to + 1 < state.floors.length ? shaft.to + 1 : null;
@@ -26,8 +29,14 @@ export function isShaftCell(state, floor, column) {
   if (column === shaftColumn(state)) return true;
   return extraShafts(state).some(shaft => shaft.column === column && floor >= shaft.from && floor <= shaftTop(state, shaft));
 }
+export const mainShaftTop = state => Math.min(state.floors.length - 1, bottomFloor(state) + MAX_SHAFT_SPAN - 1);
+const mainReaches = (state, floor) => floor >= bottomFloor(state) && floor <= bottomFloor(state) + MAX_SHAFT_SPAN - 1;
+const extraServes = (state, floor) => extraShafts(state).some(shaft => floor >= shaft.from && floor <= shaft.to);
+export const floorServed = (state, floor) => mainReaches(state, floor) || extraServes(state, floor);
+// Ältere Türme über der Reichweite ohne Zwischenaufzug behalten ihren Hauptschacht (Übergangsregel für Geometrie und Verkehr).
 export const shaftColumnsAt = (state, floor, main = shaftColumn(state)) =>
-  [main, ...extraShafts(state).filter(shaft => floor >= shaft.from && floor <= shaft.to).map(shaft => shaft.column)];
+  [...(mainReaches(state, floor) || !extraServes(state, floor) ? [main] : []),
+    ...extraShafts(state).filter(shaft => floor >= shaft.from && floor <= shaft.to).map(shaft => shaft.column)];
 export const leftColumn = state => -(state.west ?? 0);
 export const rightColumn = state => COLUMNS + (state.east ?? 0);
 export const bottomFloor = state => -(state.basements?.length ?? 0);
@@ -187,6 +196,7 @@ export function roomProblem(state, type, floor, column) {
 function placementProblem(state, width, floor, column) {
   if (floor === 0) return 'Das Erdgeschoss bleibt der Empfang.';
   if (!floorRooms(state, floor)) return 'Baue zuerst ein Stockwerk.';
+  if (!floorServed(state, floor)) return `Der Hauptschacht reicht nur ${MAX_SHAFT_SPAN} Etagen hoch. Baue einen Zwischenaufzug, der diese Etage bedient.`;
   if (column < leftColumn(state) || column + width > rightColumn(state)) return 'Hier ist der Raum zu breit.';
   for (let cell = column; cell < column + width; cell++) {
     if (isShaftCell(state, floor, cell)) return 'Der Aufzugsschacht muss frei bleiben.';
@@ -360,6 +370,7 @@ export function extraShaftProblem(state, column, from, to) {
   if (![column, from, to].every(Number.isInteger) || column < leftColumn(state) || column >= rightColumn(state)) return 'Wähle eine Spalte im Turm.';
   if (from < 1 || to > state.floors.length - 1 || to - from + 1 < SHAFT_MIN_SPAN) return `Ein Zwischenaufzug bedient mindestens ${SHAFT_MIN_SPAN} Etagen über dem Erdgeschoss.`;
   if (Math.abs(column - shaftColumn(state)) < SHAFT_MIN_GAP) return `Zum Hauptschacht müssen mindestens ${SHAFT_MIN_GAP} Spalten Abstand liegen.`;
+  if (to - from + 1 > MAX_SHAFT_SPAN) return `Ein Schacht bedient höchstens ${MAX_SHAFT_SPAN} Etagen.`;
   const candidate = { column, from, to };
   const span = [from, shaftTop(state, candidate)];
   for (const other of extraShafts(state)) {
@@ -388,7 +399,7 @@ export function removeExtraShaft(state, floor, column) {
   const index = extraShaftAt(state, floor, column);
   if (index < 0) return 'Hier steht kein Zwischenaufzug.';
   const [shaft] = state.shafts.splice(index, 1);
-  const stranded = allFloors(state).some(([level]) => !roomsReachable(state, level));
+  const stranded = allFloors(state).some(([level, rooms]) => !roomsReachable(state, level) || (rooms.length && !floorServed(state, level)));
   if (stranded) {
     state.shafts.splice(index, 0, shaft);
     return 'Ohne diesen Schacht wären Räume vom Aufzug abgeschnitten.';

@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, SHAFT_MOVE_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  buildBoulevard, buildTerrace, boulevardLevel, boulevardFactor, BOULEVARD_COSTS, TERRACE_COST, TERRACE_MIN_FLOORS, TERRACE_INCOME, TERRACE_UPKEEP, decorationMood, upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, unlockedEventsBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, buildExtraShaft, extraShaftProblem, removeExtraShaft, extraShaftAt, extraShafts, shaftCapFloor, shaftCost, isShaftCell, MAX_EXTRA_SHAFTS, SHAFT_MIN_GAP, SHAFT_UPKEEP, toggleVoid, voidAt, voidProblem, voidCount, walkDistance, pathAnalysis, shaftProblem, VOID_COST, buildStairwell, STAIRWELL_COST, STAIRWELL_MIN_FLOORS, importGame, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  buildBoulevard, buildTerrace, boulevardLevel, boulevardFactor, BOULEVARD_COSTS, TERRACE_COST, TERRACE_MIN_FLOORS, TERRACE_INCOME, TERRACE_UPKEEP, decorationMood, upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, unlockedEventsBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, buildExtraShaft, MAX_SHAFT_SPAN, mainShaftTop, floorServed, extraShaftProblem, removeExtraShaft, extraShaftAt, extraShafts, shaftCapFloor, shaftCost, isShaftCell, MAX_EXTRA_SHAFTS, SHAFT_MIN_GAP, SHAFT_UPKEEP, toggleVoid, voidAt, voidProblem, voidCount, walkDistance, pathAnalysis, shaftProblem, VOID_COST, buildStairwell, STAIRWELL_COST, STAIRWELL_MIN_FLOORS, importGame, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -13,6 +13,11 @@ const newGame = () => ({
   ...emptyGame(), cash: 42000,
   floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }], [{ type: 'office', start: 6 }]],
 });
+
+// Hohe Türme brauchen einen Zwischenaufzug (Spalte 3, neben dem Hauptschacht) für alle Etagen über der Reichweite des Hauptschachts.
+const serveUpperFloors = state => {
+  if (state.floors.length > MAX_SHAFT_SPAN) state.shafts = [{ column: 3, from: MAX_SHAFT_SPAN - 2, to: state.floors.length - 1 }];
+};
 
 test('Bau verändert Budget und Belegung erst bei einem gültigen Bauplatz', () => {
   const state = newGame();
@@ -124,6 +129,7 @@ test('Stadtziele sind erreichbar, Prämien einmalig und das Café wird freigesch
   upgradeLift(state);
   for (const goal of GOALS) {
     while (state.floors.length < goal.floors) assert.equal(buildFloor(state), '');
+    serveUpperFloors(state);
     for (let floor = 1; floor < state.floors.length && population(state) < goal.population; floor++) {
       for (const column of [0, 6, 9]) {
         if (!roomAt(state, floor, column)) buildRoom(state, 'office', floor, column);
@@ -183,6 +189,7 @@ function towerPayback(type, cars, seed) {
   const measurementHours = 6 * 24;
   const state = { ...newGame(), cash: startingCash, hour: 0, floors: [[]], milestone: GOALS.length };
   while (state.floors.length < floors) assert.equal(buildFloor(state), '');
+  serveUpperFloors(state);
   while (state.lift < cars) assert.equal(upgradeLift(state), '');
   for (let floor = 1; floor < floors; floor++) {
     for (const column of [0, 6, 9]) assert.equal(buildRoom(state, type, floor, column), '');
@@ -592,6 +599,7 @@ test('Penthäuser gibt es erst in großer Höhe und sie zahlen nur bei bestem Ru
   state.milestone = 4;
   state.dayEvents = false;
   while (state.floors.length < 12) buildFloor(state);
+  serveUpperFloors(state);
   assert.match(buildRoom(state, 'penthouse', 9, 0), /ab Etage 10/);
   assert.equal(buildRoom(state, 'penthouse', 10, 0), '');
   assert.equal(penthouseFactor(PENTHOUSE_FULL_SATISFACTION), 1);
@@ -1063,7 +1071,7 @@ test('Zwischenaufzüge: Mindestabstand, Aufzugshäuschen über dem Schacht, Stap
   for (const floor of [5, 8, 10, 11]) assert.ok(isShaftCell(state, floor, column), `Etage ${floor}`);
   assert.ok(!isShaftCell(state, 12, column) && !isShaftCell(state, 4, column));
   assert.match(buildRoom(state, 'office', 11, column - 1), /schacht/i);
-  assert.equal(buildRoom(state, 'office', 12, column + 1), '');
+  assert.match(buildRoom(state, 'office', 12, column + 1), /Hauptschacht reicht nur/);   // Etage 12 bedient kein Aufzug
   // Abstand zu einem überlappenden Schacht, aber gestapelt in derselben Spalte darüber möglich
   assert.match(extraShaftProblem(state, column + 1, 6, 9), /Abstand|schacht/i);
   assert.match(extraShaftProblem(state, column, 8, 12), /schon ein Schacht/);
@@ -1097,4 +1105,27 @@ test('Zwischenaufzüge erschließen Räume hinter Aussparungen und verhindern, d
   assert.equal(toggleVoid(state, 2, main + 1), '');                           // jetzt erreicht das Büro den eigenen Schacht
   assert.match(removeExtraShaft(state, 2, far - 1), /abgeschnitten/);
   assert.equal(walkDistance(state, 2, state.floors[2][0]), 1);
+});
+
+test('Maximale Schachthöhe: Der Hauptschacht reicht nur MAX_SHAFT_SPAN Etagen, darüber bedient nur ein Zwischenaufzug', () => {
+  const state = { ...newGame(), cash: 500000, milestone: GOALS.length, floors: [[]] };
+  while (state.floors.length < 16) state.floors.push([]);
+  const main = shaftColumn(state);
+  assert.equal(mainShaftTop(state), MAX_SHAFT_SPAN - 1);
+  assert.ok(floorServed(state, 9) && !floorServed(state, 10));
+  assert.equal(buildRoom(state, 'office', 9, 0), '');
+  assert.match(buildRoom(state, 'office', 10, 0), /Hauptschacht reicht nur 10 Etagen/);
+  // ein einzelner Schacht darf nicht höher sein als die Obergrenze
+  const column = main + SHAFT_MIN_GAP;
+  assert.match(extraShaftProblem(state, column, 3, 3 + MAX_SHAFT_SPAN), /höchstens 10 Etagen/);
+  assert.equal(extraShaftProblem(state, column, 6, 6 + MAX_SHAFT_SPAN - 1), '');
+  // der Zwischenaufzug erschließt die oberen Etagen
+  assert.equal(buildExtraShaft(state, column, 8, 15), '');
+  assert.ok(floorServed(state, 12));
+  assert.equal(buildRoom(state, 'office', 12, 0), '');
+  // Er lässt sich nicht abbauen, solange darüber Räume liegen
+  assert.match(removeExtraShaft(state, 12, column), /abgeschnitten/);
+  // Speicherstände mit zu hohem Schacht werden verworfen
+  assert.equal(loadGame(JSON.stringify({ ...state, shafts: [{ column, from: 1, to: 12 }] })).shafts, undefined);
+  assert.deepEqual(loadGame(JSON.stringify(state)).shafts, state.shafts);
 });
