@@ -156,3 +156,9 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 ## Komfort-Treppenhaus
 
 - `buildStairwell` (Button „Treppenhaus“ im Ausbau-Panel, einmalig, ab 4 Etagen, 12000 €): `state.stairwell` setzt per `stairConfig` (traffic.js) `stairsMax` 5, `stairsStress` 18, `stairTicks` 2. Wirkt bei `createTraffic`, `restoreTraffic` und per `applyStairs` nach dem Bau. Optional validiert. Offen (UI): sichtbare Treppen in der Turmansicht.
+
+## Aussparungen und Verkehrswege
+
+- `toggleVoid`/`voidProblem` (Werkzeug „Aussparung“ im Bereich „Grundriss erweitern“, 300 € je Wechsel): einzelne Rasterfelder einer Etage bleiben als Loch in der Fassade frei (`state.voids`: `{ Etage: [Spalten] }`, validiert in `loadGame`). Darauf lässt sich nichts bauen, der Schacht bleibt erhalten, und jeder Raum braucht einen durchgehenden Weg zum Schacht (`walkDistance`, `spanDistance`; `placementProblem`, `shaftProblem` und `voidProblem` prüfen das). Je 6 Aussparungen +1 Ziel-Zufriedenheit (max. +3, in `decorationMood`).
+- Analyse: Heatmap-Ansicht „Wege“ (`heatmaps.js`, Gehweg in Feldern je Raum) und `pathAnalysis(state)` (je Etage Räume, weiteste Strecke, Aussparungen).
+- Bewusste Grenze: Mit nur einem Schacht dürfen Aussparungen keinen Raum abschneiden, echte Löcher mitten im Turm brauchen einen weiteren Schacht oder Treppen als versetzte Verkehrswege (nächster Schritt: zweiter Schacht/Treppen als Etagenverbindung, Verkehrsmodell mit Umstiegen). Offen (UI): Raumdetails mit Gehweg, Grafik der Aussparung durch Codex.

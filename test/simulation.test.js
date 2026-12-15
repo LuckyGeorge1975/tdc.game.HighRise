@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, SHAFT_MOVE_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  buildBoulevard, buildTerrace, boulevardLevel, boulevardFactor, BOULEVARD_COSTS, TERRACE_COST, TERRACE_MIN_FLOORS, TERRACE_INCOME, TERRACE_UPKEEP, decorationMood, upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, unlockedEventsBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, buildStairwell, STAIRWELL_COST, STAIRWELL_MIN_FLOORS, importGame, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  buildBoulevard, buildTerrace, boulevardLevel, boulevardFactor, BOULEVARD_COSTS, TERRACE_COST, TERRACE_MIN_FLOORS, TERRACE_INCOME, TERRACE_UPKEEP, decorationMood, upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, unlockedEventsBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, toggleVoid, voidAt, voidProblem, voidCount, walkDistance, pathAnalysis, shaftProblem, VOID_COST, buildStairwell, STAIRWELL_COST, STAIRWELL_MIN_FLOORS, importGame, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -995,4 +995,51 @@ test('Komfort-Treppenhaus: einmalig, ab 4 Etagen, braucht Budget, wird gespeiche
   assert.match(buildStairwell(state), /bereits/);
   assert.equal(loadGame(JSON.stringify(state)).stairwell, true);
   assert.equal(loadGame(JSON.stringify({ ...newGame(), stairwell: 1 })).stairwell, undefined);
+});
+
+test('Aussparungen: freie Felder bleiben offen, Wege zum Schacht dürfen nicht abgeschnitten werden', () => {
+  const state = { ...newGame(), cash: 50000, floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }], []] };
+  const shaft = shaftColumn(state);
+  // Der Schacht bleibt, Räume lassen sich nicht überbauen.
+  assert.match(toggleVoid(state, 1, shaft), /Aufzugsschacht/);
+  assert.match(toggleVoid(state, 1, 1), /Raum/);
+  assert.match(toggleVoid(state, 0, 4), /Wähle/);
+  // Zwischen Schacht und Wohnung darf kein Loch liegen, hinter der Wohnung schon.
+  const between = 8;
+  assert.ok(Math.abs(between - shaft) >= 0);
+  const farBeyond = rightColumn(state) - 1;
+  const cash = state.cash;
+  assert.equal(toggleVoid(state, 1, farBeyond), '');
+  assert.equal(state.cash, cash - VOID_COST);
+  assert.ok(voidAt(state, 1, farBeyond));
+  assert.equal(voidCount(state), 1);
+  // Bauen auf der Aussparung ist verboten
+  assert.match(buildRoom(state, 'shop', 1, farBeyond - 1), /Aussparung/);
+  // Ein Loch zwischen Schacht und Raum wird abgelehnt
+  const mid = state.floors[1].find(room => room.type === 'flat').start - 1;
+  if (mid !== shaft) assert.match(toggleVoid(state, 1, mid), /abschneiden|Raum/);
+  // Raum hinter einer Aussparung darf nicht entstehen (zweite Etage)
+  assert.equal(toggleVoid(state, 2, 7), '');
+  assert.match(buildRoom(state, 'office', 2, 8), /Aussparung|Weg/);
+  // Schließen
+  assert.equal(toggleVoid(state, 1, farBeyond), '');
+  assert.equal(voidCount(state), 1);
+  // Speicherstand
+  const loaded = loadGame(JSON.stringify(state));
+  assert.deepEqual(loaded.voids, { 2: [7] });
+  assert.equal(loadGame(JSON.stringify({ ...state, voids: { 2: [shaft] } })).voids, undefined);
+  assert.equal(loadGame(JSON.stringify({ ...state, voids: { 0: [3] } })).voids, undefined);
+  // Wegstrecke und Analyse
+  const analysis = pathAnalysis(state);
+  assert.ok(analysis.every(entry => entry.farthest >= 0));
+  assert.equal(analysis.find(entry => entry.floor === 2).voids, 1);
+  assert.equal(walkDistance(state, 1, state.floors[1][0]) >= 0, true);
+});
+
+test('Aussparungen heben die Zufriedenheit und sperren Schachtverlegungen durch Löcher', () => {
+  const state = { ...newGame(), cash: 90000, floors: [[], [], []] };
+  const last = rightColumn(state) - 1;
+  for (let i = 0; i < 6; i++) assert.equal(toggleVoid(state, 1 + (i % 2), last - Math.floor(i / 2)), '');
+  assert.equal(voidCount(state), 6);
+  assert.match(shaftProblem(state, last), /Aussparung/);
 });
