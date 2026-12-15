@@ -84,6 +84,7 @@ let traffic;
 let savedTrafficTick;
 let liftCars = [];
 let shaftDraft = null;
+let placement = null;
 let landings = new Map();
 let clock;
 const presentation = new TrafficPresentation();
@@ -225,7 +226,7 @@ function selectTool(type) {
   }
   selected = type;
   shaftDraft = null;
-  clearPreview();
+  clearPlacement();
   const starts = updateTools();
   if (type === 'shaft') announce(starts ? 'Wähle eine markierte Spalte für den Schacht.' :
     'Für den Schacht ist eine freie Spalte auf allen Etagen und ausreichendes Budget nötig.', !starts);
@@ -636,7 +637,7 @@ function drawTower() {
     }
     rows.push(row);
   }
-  clearPreview();
+  clearPlacement();
   liftCars = [];
   grid.replaceChildren(...rows, peopleLayer);
   markBuildStarts();
@@ -791,6 +792,16 @@ function showPreview(cell) {
     preview.push(segment);
     return;
   }
+  if (!room && selected === 'demolish' && heatmapMode.value === 'normal') {
+    const shaft = extraShafts(state)[extraShaftAt(state, floor, column)];
+    if (!shaft) return;
+    for (let level = shaft.from; level <= (shaftCapFloor(state, shaft) || shaft.to); level++) {
+      const segment = getCell(level, column);
+      segment.classList.add('demolish-preview');
+      preview.push(segment);
+    }
+    return;
+  }
   if (!room && (!selected || selected === 'demolish' || heatmapMode.value !== 'normal')) return;
   let style;
   if (room) style = selected === 'demolish' && heatmapMode.value === 'normal' ? 'demolish-preview' : 'inspect-preview';
@@ -835,7 +846,7 @@ function refreshHeatmapControls() {
     return item;
   }));
   note.textContent = HEATMAP_NOTES[mode] ?? '';
-  clearPreview();
+  clearPlacement();
   markBuildStarts();
   refreshHeatmap();
 }
@@ -931,10 +942,48 @@ function updateRoomDetails() {
 
 roomSheet.addEventListener('close', () => getCell(focusCell.floor, focusCell.column)?.focus({ preventScroll: true }));
 
-grid.addEventListener('pointerover', event => showPreview(event.target.closest('.cell')));
-grid.addEventListener('pointerleave', clearPreview);
-grid.addEventListener('focusin', event => showPreview(event.target.closest('.cell')));
-grid.addEventListener('focusout', clearPreview);
+const placementActions = byId('placement-actions');
+const placementConfirm = byId('placement-confirm');
+function clearPlacement() {
+  placement = null;
+  placementActions.hidden = true;
+  clearPreview();
+}
+
+function cancelPlacement() {
+  const { floor, column } = placement;
+  if (selected === 'elevator') {
+    selectTool(selected);
+  } else {
+    clearPlacement();
+    announce('Platzierung abgebrochen.');
+  }
+  getCell(floor, column)?.focus({ preventScroll: true });
+}
+
+byId('placement-cancel').addEventListener('click', cancelPlacement);
+placementConfirm.addEventListener('click', () => {
+  const { floor, column } = placement;
+  // Für die Raumdetails und den Fokus zählt das bestätigte Feld.
+  setFocus(floor, column, { focus: false });
+  clearPlacement();
+  applyGridAction(floor, column);
+  getCell(floor, column)?.focus({ preventScroll: true });
+});
+workspace.compact.addEventListener('change', () => {
+  if (placement) cancelPlacement();
+});
+
+for (const eventType of ['pointerover', 'focusin']) {
+  grid.addEventListener(eventType, event => {
+    if (!workspace.compact.matches) showPreview(event.target.closest('.cell'));
+  });
+}
+for (const eventType of ['pointerleave', 'focusout']) {
+  grid.addEventListener(eventType, () => {
+    if (!placement) clearPreview();
+  });
+}
 grid.addEventListener('keydown', event => {
   const cell = event.target.closest('.cell');
   const directions = { ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
@@ -949,6 +998,38 @@ grid.addEventListener('click', event => {
   if (!cell) return;
   setFocus(Number(cell.dataset.floor), Number(cell.dataset.column));
   const { floor, column } = focusCell;
+  if (workspace.compact.matches) {
+    clearPlacement();
+    const room = roomAt(state, floor, column);
+    const placesOnGrid = selected && heatmapMode.value === 'normal' &&
+      (selected === 'shaft' || selected === 'void' || selected === 'demolish' ||
+        (selected === 'elevator' ? shaftDraft : !room));
+    if (placesOnGrid) {
+      const problem = selected === 'shaft' ? shaftProblem(state, column) :
+        selected === 'void' ? voidProblem(state, floor, column) :
+        selected === 'elevator' ? shaftPlacementProblem(floor, column) :
+        selected === 'demolish' ? (!room && extraShaftAt(state, floor, column) < 0 && 'Wähle einen bestehenden Raum für den Abriss.') :
+        roomProblem(state, selected, floor, column);
+      showPreview(cell);
+      if (problem) {
+        announce(problem, true);
+        return;
+      }
+      placement = { floor, column };
+      placementActions.hidden = false;
+      const field = `Feld ${column - leftColumn(state) + 1}`;
+      const location = selected === 'shaft' ? `Spalte ${column - leftColumn(state) + 1}` :
+        selected === 'elevator' ? `${floorLabel(shaftDraft.floor)} bis ${floorLabel(floor)} · ${field}` :
+        `${floorLabel(floor)} · ${field}`;
+      announce(location);
+      if (event.detail === 0) placementConfirm.focus({ preventScroll: true });
+      return;
+    }
+  }
+  applyGridAction(floor, column);
+});
+
+function applyGridAction(floor, column) {
   if (heatmapMode.value !== 'normal') {
     if (roomAt(state, floor, column)) {
       updateRoomDetails();
@@ -1027,7 +1108,7 @@ grid.addEventListener('click', event => {
     drawTower();
     getCell(floor, column).focus({ preventScroll: true });
   }
-});
+}
 function changeLayout(result, success, floor) {
   const feedback = byId('layout-feedback');
   feedback.textContent = result;
@@ -1409,6 +1490,10 @@ byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || goalDialog.isOpen() || help.open || starsDialog.open || settingsDialog.open || statistics.isOpen() ||
       workspace.isOpen() || roomSheet.open || !selected) return;
+  if (placement) {
+    cancelPlacement();
+    return;
+  }
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
 });

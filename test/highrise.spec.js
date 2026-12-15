@@ -23,6 +23,7 @@ async function openMobileInfo(page, tab = 'Übersicht') {
 }
 
 const closeMobileInfo = page => page.getByRole('button', { name: 'Turminfo schließen' }).click();
+const confirmPlacement = page => page.getByRole('button', { name: 'Platzierung bestätigen' });
 
 test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy sichtbar', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
@@ -70,6 +71,8 @@ test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy 
     await openMobileBuild(page, 'Ausbau');
     await page.locator('#demolish').tap();
     await sold.tap();
+    await expect(sold).toHaveClass(/demolish-preview/);
+    await confirmPlacement(page).tap();
     await expect(page.getByRole('status')).toContainText('ohne Gutschrift abgerissen');
     await page.locator('#undo-demolition').tap();
     await sold.tap();
@@ -91,6 +94,7 @@ test('Raumgrafiken und die Angaben zu Verkauf und Sicherheit sind auf dem Handy 
     await services.getByRole('button', { name: 'Sicherheit bauen' }).tap();
     await expect(page.locator('#current-tool')).toContainText('Sicherheit');
     await page.getByRole('button', { name: 'Etage 3, Feld 1, freies Feld' }).tap();
+    await confirmPlacement(page).tap();
     await openMobileInfo(page, 'Betrieb');
     await expect(services.locator('#security-coverage')).toHaveText('100 %');
     await expect(services.getByRole('button', { name: 'Sicherheit bauen' })).toBeHidden();
@@ -293,6 +297,7 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     await expect(feedback).toContainText('Aufzugsschacht');
     await expect(feedback).toBeInViewport();
     await page.getByRole('button', { name: /Etage 2, Feld 1, freies Feld/ }).tap();
+    await confirmPlacement(page).tap();
     await expect(feedback).toContainText('Büro in Etage 2 eröffnet');
     await expect(page.locator('#population')).toHaveText('29 Pers.');
     await page.getByRole('button', { name: 'Abwählen', exact: true }).tap();
@@ -341,6 +346,8 @@ test('Schmales Fenster und Bau mit der Tastatur', async ({ page }) => {
   await page.getByRole('button', { name: /Etage 2, Feld 1, freies Feld/ }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('button', { name: /Etage 2, Feld 2, freies Feld/ })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(confirmPlacement(page)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('status')).toContainText('Büro in Etage 2 eröffnet');
   await page.keyboard.press('Escape');
@@ -404,6 +411,7 @@ test('Der mobile Einstieg führt vom Dachbau bis zur ersten Stadtprämie', async
     const start = page.getByRole('button', { name: `Etage ${floor}, Feld 1, freies Feld`, exact: true });
     await expect(start).toHaveClass(/build-start/);
     await start.click();
+    await confirmPlacement(page).click();
   }
   await expect(page.locator('#goal-next')).toHaveText('Setze das Spiel fort, um die Prämie zu erhalten.');
   await page.getByRole('button', { name: 'Normales Tempo', exact: true }).click();
@@ -710,11 +718,13 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     await openMobileBuild(page, 'Grundriss');
     await page.locator('#move-shaft').tap();
     await page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, freies Feld' }).tap();
+    await confirmPlacement(page).tap();
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Aufzug' })).toBeVisible();
     await checkRoofAlignment();
     await openMobileBuild(page);
     await page.getByRole('button', { name: /^Laden / }).tap();
     await page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, freies Feld' }).tap();
+    await confirmPlacement(page).tap();
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, Laden' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Aufzug' })).toBeVisible();
@@ -767,6 +777,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     const target = page.getByRole('button', { name: 'Etage 10, Feld 1, freies Feld' });
     await expect(target).toHaveClass(/build-start/);
     await target.tap();
+    await confirmPlacement(page).tap();
     await page.getByRole('button', { name: 'Etage 10, Feld 1, Penthouse' }).tap();
     await expect(page.locator('#room-rent')).toHaveText('150 €/h');
     await expect(page.locator('#room-forecast')).toHaveText('60 €/h');
@@ -923,7 +934,27 @@ test('Mobiler Leerstart hält Turm und Aktionen ohne Seitenscrollen erreichbar',
     await expect(sheet.getByRole('button', { name: /^Büro / })).toBeInViewport();
     await expect(sheet.getByRole('button', { name: /^Hotel / })).toBeHidden();
     await sheet.getByRole('button', { name: /^Büro / }).tap();
-    await page.getByRole('button', { name: 'Etage 1, Feld 1, freies Feld' }).tap();
+    const first = page.getByRole('button', { name: 'Etage 1, Feld 1, freies Feld' });
+    const second = page.getByRole('button', { name: 'Etage 1, Feld 2, freies Feld' });
+    const cash = page.locator('#cash');
+    const balance = await cash.textContent();
+    await first.tap();
+    await expect(first).toHaveClass(/preview/);
+    await expect(confirmPlacement(page)).toBeInViewport();
+    await expect(cash).toHaveText(balance);
+    await page.getByRole('button', { name: 'Platzierung abbrechen' }).tap();
+    await expect(first).not.toHaveClass(/preview/);
+    await expect(confirmPlacement(page)).toBeHidden();
+    await expect(cash).toHaveText(balance);
+    await second.tap();
+    await first.tap();
+    await expect(page.locator('#message')).toHaveText('Etage 1 · Feld 1');
+    await expect(cash).toHaveText(balance);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(915);
+    await page.screenshot({ path: 'test-results/mobile-placement.png' });
+    await confirmPlacement(page).tap();
+    await expect(cash).not.toHaveText(balance);
+    await expect(confirmPlacement(page)).toBeHidden();
     await page.getByRole('button', { name: 'Etage 1, Feld 1, Büro' }).tap();
     await expect(page.getByRole('dialog', { name: 'Büro · Etage 1' })).toBeVisible();
     await page.getByRole('button', { name: 'Raumdetails schließen' }).tap();
@@ -1254,6 +1285,7 @@ test('Mobiles Baumenü filtert Räume, merkt Reiter und räumt altes Feedback au
     await sheet.getByRole('button', { name: /^Wohnung / }).tap();
     await expect(sheet).toBeHidden();
     await page.getByRole('button', { name: 'Etage 1, Feld 1, freies Feld', exact: true }).tap();
+    await confirmPlacement(page).tap();
     await expect(page.getByRole('button', { name: 'Etage 1, Feld 1, Wohnung', exact: true })).toBeVisible();
   } finally { await page.close(); }
 });
@@ -1329,6 +1361,8 @@ test('Mobiler Zwischenaufzug zeigt Reichweite und behält die Startetage nach ei
     await navigation.selectOption('13');
     await expect(cell(13, 9)).toHaveClass(/build-start/);
     await cell(13, 9).tap();
+    await expect(page.locator('.shaft.extra')).toHaveCount(0);
+    await confirmPlacement(page).tap();
     await expect(page.locator('.shaft.extra')).toHaveCount(10);
     await expect(page.locator('#tower-level-14 .shaft-cap')).toHaveCount(1);
     await expect(page.locator('.lift-car.shuttle')).toHaveCount(1);
@@ -1337,6 +1371,7 @@ test('Mobiler Zwischenaufzug zeigt Reichweite und behält die Startetage nach ei
     await navigation.selectOption('13');
     await expect(cell(13, 0)).toHaveClass(/build-start/);
     await cell(13, 0).tap();
+    await confirmPlacement(page).tap();
     await expect(cell(13, 0)).toHaveAccessibleName(/Büro/);
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(915);
   } finally { await page.close(); }

@@ -166,6 +166,14 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 #undo-demolition { color: var(--accent); border-color: #9c744b; }
 #message { color: var(--accent); }
 #message.error, .warning { color: var(--danger); }
+.build-feedback-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.build-feedback-row:has(#message:empty):has(#placement-actions[hidden]) { display: none; }
+#placement-actions:not([hidden]) { display: flex; gap: 6px; flex: none; }
+#placement-actions button {
+  width: 44px; height: 44px; border: 1px solid #526477; border-radius: 6px;
+  background: #202b38; color: var(--text); font-size: 19px;
+}
+#placement-actions #placement-confirm { background: var(--accent); border-color: var(--accent); color: #242328; }
 .save-state { white-space: nowrap; }
 .save-state::before { content: ''; display: inline-block; margin-right: 5px; width: 6px; height: 6px; background: var(--teal); border-radius: 50%; }
 #tower-nav:not([hidden]) {
