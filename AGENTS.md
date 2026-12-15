@@ -152,3 +152,7 @@ Abschnitt **Debug**: `incomeMultiplier` (0,5 bis 10, Schritt 0,5, Standard 1) wi
 - Boulevard (`buildBoulevard`, Button im Ausbau-Panel): drei Stufen (6000/10000/16000 €) vor dem Empfang, +6 % Miete je Stufe für Läden, Cafés, Restaurants, +1 Ziel-Zufriedenheit je Stufe. Dargestellt über `.lobby.boulevard-N` (CSS, Bäume). `state.boulevard` 1…3, optional.
 - Dachterrasse (`buildTerrace`): einmalig, ab 6 Etagen, 14000 €, +50 €/h Eintritt (−10 € Unterhalt), +2 Ziel-Zufriedenheit; Darstellung über Klasse `.floor.terrace` auf der obersten Etage. `state.terrace` optional.
 - Beides sind Zustandswerte, keine Räume (das Erdgeschoss bleibt der Empfang). Geplant: Treppen, ungewöhnliche Seitenansichten, weitere Dekoration.
+
+## Komfort-Treppenhaus
+
+- `buildStairwell` (Button „Treppenhaus“ im Ausbau-Panel, einmalig, ab 4 Etagen, 12000 €): `state.stairwell` setzt per `stairConfig` (traffic.js) `stairsMax` 5, `stairsStress` 18, `stairTicks` 2. Wirkt bei `createTraffic`, `restoreTraffic` und per `applyStairs` nach dem Bau. Optional validiert. Offen (UI): sichtbare Treppen in der Turmansicht.

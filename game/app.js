@@ -20,12 +20,12 @@ import {
   PARKING_BONUS, PARKING_MAX,
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
-  starRating, STAR_BONUS, takeLoan, repayLoan, importGame, LOAN_AMOUNT, LOAN_INSTALLMENT, startAd, boulevardLevel, BOULEVARD_COSTS, buildBoulevard, buildTerrace, TERRACE_COST, TERRACE_MIN_FLOORS, terraceNet, toggleInsurance, insurancePremium, RENT_POLICIES, rentPolicy, cycleRentPolicy, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
+  starRating, STAR_BONUS, takeLoan, repayLoan, importGame, LOAN_AMOUNT, LOAN_INSTALLMENT, startAd, buildStairwell, STAIRWELL_COST, STAIRWELL_MIN_FLOORS, boulevardLevel, BOULEVARD_COSTS, buildBoulevard, buildTerrace, TERRACE_COST, TERRACE_MIN_FLOORS, terraceNet, toggleInsurance, insurancePremium, RENT_POLICIES, rentPolicy, cycleRentPolicy, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
   overdraftInterest, OVERDRAFT_DAILY_RATE, vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
 } from './simulation.js';
 import {
   TICKS_PER_HOUR, TICKS_PER_MINUTE, TICKS_PER_DAY, createTraffic, restoreTraffic, cinemaShowMinutes, CLUB_ARRIVALS,
-  syncPopulation, setCars, liveStats, inService, queueOnFloor, venueMeasurement,
+  syncPopulation, setCars, applyStairs, liveStats, inService, queueOnFloor, venueMeasurement,
   tick as trafficTick, summary as trafficSummary,
 } from './traffic.js';
 
@@ -291,6 +291,11 @@ function updateTools() {
   byId('terrace-build').classList.toggle('over-budget', !state.terrace && !tooLow && state.cash < TERRACE_COST);
   byId('terrace-label').textContent = state.terrace ? `+${money(terraceNet(state))}/Std., besserer Ruf` : tooLow ? `Ab ${TERRACE_MIN_FLOORS} Etagen` : 'Eintritt und besserer Ruf';
   byId('terrace-price').textContent = state.terrace ? 'Offen' : money(TERRACE_COST);
+  const stairsLow = state.floors.length - 1 < STAIRWELL_MIN_FLOORS;
+  byId('stairwell-build').disabled = Boolean(state.stairwell) || stairsLow;
+  byId('stairwell-build').classList.toggle('over-budget', !state.stairwell && !stairsLow && state.cash < STAIRWELL_COST);
+  byId('stairwell-label').textContent = state.stairwell ? 'Entlastet den Aufzug' : stairsLow ? `Ab ${STAIRWELL_MIN_FLOORS} Etagen` : 'Weicht früher auf die Treppe aus';
+  byId('stairwell-price').textContent = state.stairwell ? 'Gebaut' : money(STAIRWELL_COST);
   const adLeft = (state.adUntil ?? 0) - state.hour;
   byId('ad-build').disabled = adLeft > 0 || state.cash < AD_COST;
   byId('ad-build').classList.toggle('over-budget', adLeft <= 0 && state.cash < AD_COST);
@@ -642,6 +647,7 @@ function finishAction(result, success) {
   if (result) return false;
   syncPopulation(traffic, state);
   setCars(traffic, state.lift, state.express);
+  applyStairs(traffic, state);
   resetPresentation();
   ensureCars();
   renderTraffic();
@@ -950,6 +956,9 @@ byId('boulevard-build').addEventListener('click', () => {
 byId('terrace-build').addEventListener('click', () => {
   if (!finishAction(buildTerrace(state), 'Dachterrasse eröffnet.')) byId('message').scrollIntoView({ block: 'nearest' });
   else drawTower();
+});
+byId('stairwell-build').addEventListener('click', () => {
+  if (!finishAction(buildStairwell(state), 'Treppenhaus gebaut.')) byId('message').scrollIntoView({ block: 'nearest' });
 });
 byId('lift-build').addEventListener('click', () => {
   if (finishAction(upgradeLift(state), 'Aufzug ausgebaut.')) workspace.closeBuild();

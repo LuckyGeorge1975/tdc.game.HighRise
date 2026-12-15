@@ -4,7 +4,7 @@ import { SimulationClock } from '../game/simulation-clock.js';
 import { TrafficPresentation } from '../game/traffic-presentation.js';
 import { newGame as emptyGame, extendWidth, digBasement, moveShaft, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend, isExpressStop } from '../game/simulation.js';
 import {
-  TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
+  TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, applyStairs, stairConfig, STAIRWELL_CONFIG, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
   queueOnFloor, venueVisits, venueMeasurement, restoreTraffic, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
 } from '../game/traffic.js';
 
@@ -687,6 +687,30 @@ test('Die Treppe entlastet überlastete Türme und lässt sich abschalten', () =
   assert.equal(off.stairs, 0);
   assert.ok(on.stairs > 0);
   assert.ok(on.giveUps < off.giveUps, `${on.giveUps} >= ${off.giveUps}`);
+});
+
+test('Das Komfort-Treppenhaus senkt die Absprünge weiter und wirkt auch nach dem Laden', () => {
+  const stats = stairwell => {
+    const game = tower(12);
+    if (stairwell) game.stairwell = true;
+    const traffic = createTraffic(game, { seed: 1, cars: 1 });
+    run(traffic, 2 * TICKS_PER_DAY);
+    return { ...summary(traffic), stairs: traffic.day.stairs + (traffic.lastDay?.stairs ?? 0), config: traffic.config };
+  };
+  const base = stats(false);
+  const comfort = stats(true);
+  assert.equal(comfort.config.stairsMax, STAIRWELL_CONFIG.stairsMax);
+  assert.ok(comfort.stairs > base.stairs, `${comfort.stairs} <= ${base.stairs}`);
+  assert.ok(comfort.giveUps <= base.giveUps);
+  const game = tower(6);
+  const traffic = createTraffic(game, { seed: 2, cars: 1 });
+  game.stairwell = true;
+  applyStairs(traffic, game);
+  assert.equal(traffic.config.stairsStress, STAIRWELL_CONFIG.stairsStress);
+  delete game.stairwell;
+  applyStairs(traffic, game);
+  assert.equal(traffic.config.stairsMax, 3);
+  assert.deepEqual(stairConfig({}), {});
 });
 
 test('Alte Verkehrsstände ohne Treppenzähler laden weiter', () => {

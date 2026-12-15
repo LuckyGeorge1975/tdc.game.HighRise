@@ -605,9 +605,9 @@ test('Der Schnellaufzug lässt sich aus dem Ausbau-Tab zweimal bauen', async ({ 
   await openMobileBuild(page, 'Ausbau');
   const actions = page.locator('#tower-actions');
   const buttons = await actions.getByRole('button').all();
-  expect(buttons).toHaveLength(10);
+  expect(buttons).toHaveLength(11);
   const positions = await Promise.all(buttons.map(item => item.boundingBox()));
-  expect(new Set(positions.map(item => item.y)).size).toBe(5);
+  expect(new Set(positions.map(item => item.y)).size).toBe(6);
 
   const button = actions.locator('#express-build');
   await expect(button.locator('#express-price')).toHaveText('15.000 €');

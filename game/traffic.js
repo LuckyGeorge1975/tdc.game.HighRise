@@ -58,11 +58,18 @@ const walkTicks = (t, distance) => Math.ceil(Math.abs(distance) / t.config.cells
 const dayTick = t => t.tick % TICKS_PER_DAY;
 const freshDay = () => ({ boardings: 0, waitSum: 0, waitMax: 0, queueMax: 0, stressMax: 0, tried: 0, giveUps: 0, stairs: 0, visits: {} });
 
+// Das Komfort-Treppenhaus (game.stairwell) lockt früher auf die Treppe und lässt sie weiter nutzen: höhere Reichweite, niedrigere Stressschwelle, schnellere Wege.
+export const STAIRWELL_CONFIG = { stairsMax: 5, stairsStress: 18, stairTicks: 2 };
+export const stairConfig = game => game.stairwell ? STAIRWELL_CONFIG : {};
+export function applyStairs(t, game) {
+  Object.assign(t.config, { stairsMax: DEFAULTS.stairsMax, stairsStress: DEFAULTS.stairsStress, stairTicks: DEFAULTS.stairTicks }, stairConfig(game));
+}
+
 export function createTraffic(game, options = {}) {
   const { seed = 1, minute = 0, strikes = {}, ...config } = options;
   const t = {
     version: 1, tick: minutes(minute), rng: seed >>> 0, nextId: 1,
-    config: { ...DEFAULTS, ...config },
+    config: { ...DEFAULTS, ...config, ...stairConfig(game) },
     persons: [], venues: [], waiting: {},
     cars: [], strikes, events: [], visitAvg: {},
     day: freshDay(), lastDay: null,
@@ -152,7 +159,7 @@ export function restoreTraffic(game, saved) {
   }
 
   const restored = {
-    ...saved, config: { ...DEFAULTS, cars: game.lift, express: game.express ?? 0 }, strikes: game.strikes,
+    ...saved, config: { ...DEFAULTS, cars: game.lift, express: game.express ?? 0, ...stairConfig(game) }, strikes: game.strikes,
     events: [], venues: [], shaft: shaftColumn(game),
     statistics: restoreTrafficStats(saved.statistics, saved.tick, TICKS_PER_DAY, validFloor),
   };
