@@ -1429,3 +1429,49 @@ test('Mobiler Zwischenaufzug zeigt Reichweite und behält die Startetage nach ei
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(915);
   } finally { await page.close(); }
 });
+
+test('Mobile Aufzugsansicht zeigt Halte und springt zu begehbaren Umstiegen', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  try {
+    const saved = {
+      ...emptyGame(), speed: 0, express: 1, floors: Array.from({ length: 16 }, () => []), basements: [[]],
+      shafts: [{ column: 9, from: 7, to: 12 }, { column: 1, from: 11, to: 14 }], voids: { 8: [7] },
+    };
+    await page.addInitScript(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), saved);
+    await page.goto('./');
+    const view = page.getByLabel('Ansicht', { exact: true });
+    const row = floor => page.locator(`#tower-level-${floor}`);
+    const labels = floor => row(floor).locator('.elevator-map-stop');
+    const select = page.getByRole('combobox', { name: 'Umstieg wählen' });
+    await view.selectOption('elevators');
+    await expect(select).toBeInViewport();
+    await expect(labels(0)).toHaveText(['H·S']);
+    await expect(labels(7)).toHaveText(['H', 'Z1']);
+    await expect(labels(8)).toHaveText(['H·S', 'Z1']);
+    await expect(labels(9)).toHaveText(['Z1']);
+    await expect(labels(11)).toHaveText(['Z2', 'Z1']);
+    await expect(labels(15)).toHaveCount(0); // Nur das Häuschen von Z2 liegt auf Etage 15.
+    await expect(row(7).locator('.elevator-map-link')).toHaveCount(1);
+    await expect(row(8).locator('.elevator-map-link')).toHaveCount(0);
+    await expect(row(8)).toHaveAccessibleName(/Umstieg H ↔ S$/);
+    await expect(row(11)).toHaveAccessibleName(/Umstieg Z2 ↔ Z1$/);
+
+    await page.getByRole('button', { name: 'Turm vergrößern' }).tap();
+    await expect(page.getByRole('button', { name: /Turmzoom zurücksetzen/ })).toHaveText('125 %');
+    await select.selectOption('11');
+    await expect(labels(11).first()).toBeInViewport();
+    await expect(labels(11).last()).toBeInViewport();
+    await page.getByText('Halte je Schacht', { exact: true }).tap();
+    const legend = page.locator('#elevator-map-legend');
+    await expect(legend).toContainText('Hauptschacht · Untergeschoss 1 bis Etage 8');
+    await expect(legend).toContainText('Zwischenaufzug 1 · Etage 7 bis Etage 12');
+    await expect(legend).toContainText('Zwischenaufzug 2 · Etage 11 bis Etage 14');
+    await expect(legend).toContainText('Schnellaufzug · EG, 4, 8');
+    expect(await page.evaluate(() => ({
+      width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight,
+    }))).toEqual({ width: 412, height: 915 });
+    await view.selectOption('normal');
+    await expect(labels(11)).toHaveCount(0);
+    await expect(select).toBeHidden();
+  } finally { await page.close(); }
+});

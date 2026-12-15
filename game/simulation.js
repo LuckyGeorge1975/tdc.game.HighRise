@@ -224,6 +224,7 @@ function spanDistance(state, floor, first, last, shaft) {
   if ((state.voids?.[floor] ?? []).some(column => column >= lo && column <= hi)) return null;
   return hi - lo;
 }
+export const shaftTransferOpen = (state, floor, from, to) => spanDistance(state, floor, to, to, from) !== null;
 // Der nächste erreichbare Schacht (Hauptschacht oder Zwischenaufzug, der diese Etage bedient).
 function nearestDistance(state, floor, first, last, main) {
   let best = null;

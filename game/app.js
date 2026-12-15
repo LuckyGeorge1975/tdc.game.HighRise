@@ -3,6 +3,7 @@ import { initTowerZoom } from './tower-zoom.js';
 import { initGoalDialog } from './goal-dialog.js';
 import { initStatistics } from './statistics-ui.js';
 import { compareRooms } from './room-statistics.js';
+import { initElevatorMap } from './elevator-map-ui.js';
 import { trafficDayStats } from './statistics.js';
 import { drawIcons } from './icons.js';
 import { activateGraphics } from './graphics.js';
@@ -135,6 +136,18 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
 drawIcons(graphics.icons);
 
 const workspace = initMobileWorkspace();
+const elevatorMap = initElevatorMap(grid, floor => {
+  jumpToFloor(floor);
+  const stops = [...byId(`tower-level-${floor}`).querySelectorAll('.elevator-map-stop[data-transfer="true"]')]
+    .map(stop => stop.getBoundingClientRect());
+  if (stops.length) {
+    const view = viewport.getBoundingClientRect();
+    const left = Math.min(...stops.map(stop => stop.left));
+    const right = Math.max(...stops.map(stop => stop.right));
+    viewport.scrollLeft += (left + right) / 2 - (view.left + view.width / 2);
+  }
+  viewport.scrollIntoView({ block: 'nearest' });
+});
 const goalDialog = initGoalDialog(() => {
   delete state.pendingGoal;
   lastFrame = performance.now();
@@ -641,6 +654,7 @@ function drawTower() {
   clearPlacement();
   liftCars = [];
   grid.replaceChildren(...rows, peopleLayer);
+  elevatorMap.render(state, heatmapMode.value === 'elevators');
   markBuildStarts();
   refreshHeatmap();
   ensureCars();
@@ -820,7 +834,7 @@ function showPreview(cell) {
 
 function refreshHeatmap() {
   const mode = heatmapMode.value;
-  displayedHeatmap = mode === 'normal' ? new Map() : heatmapValues(mode, heatmapPeriod.value, state, traffic);
+  displayedHeatmap = mode === 'normal' || mode === 'elevators' ? new Map() : heatmapValues(mode, heatmapPeriod.value, state, traffic);
   for (const [key, element] of roomVisuals) {
     const data = displayedHeatmap.get(key);
     const badge = element.lastElementChild;
@@ -838,6 +852,8 @@ function refreshHeatmapControls() {
   const legend = byId('heatmap-legend');
   const note = byId('heatmap-note');
   legend.hidden = note.hidden = byId('heatmap-bar').hidden = mode === 'normal';
+  byId('heatmap-key').hidden = mode === 'elevators';
+  elevatorMap.render(state, mode === 'elevators');
   viewport.closest('.blueprint').toggleAttribute('data-heatmap', mode !== 'normal');
   byId('tower-actions').hidden = mode !== 'normal';
   heatmapPeriod.hidden = byId('heatmap-period-label').hidden = mode !== 'visits';

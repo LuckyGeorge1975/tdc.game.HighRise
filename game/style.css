@@ -542,6 +542,30 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
 .blueprint[data-heatmap] .roof-build { display: none; }
 
 .heatmap-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#elevator-map-controls { min-width: 0; max-width: 100%; }
+#elevator-map-transfer { max-width: 100%; min-height: 44px; }
+#elevator-map-empty { color: var(--muted); }
+#elevator-map-key { min-width: 0; }
+#elevator-map-key[open] { flex: 1 0 100%; }
+#elevator-map-key summary { color: var(--blue); cursor: pointer; min-height: 44px; padding-block: 12px; }
+#elevator-map-legend { display: grid; gap: 5px; list-style: none; padding: 0; margin: 0 0 8px; }
+#elevator-map-legend li { display: flex; align-items: center; gap: 6px; }
+.elevator-map-stop, .elevator-map-code {
+  --stop-color: #b7dafb;
+  min-width: 20px; padding: 2px 3px; border: 1px solid var(--stop-color); border-radius: 4px;
+  background: #192532; color: var(--stop-color); text-align: center;
+  font: 700 10px/1.2 ui-monospace, monospace; white-space: nowrap;
+}
+[data-service="Z1"] { --stop-color: #9ce8cb; }
+[data-service="Z2"] { --stop-color: #d6befc; }
+[data-service="Z3"] { --stop-color: #ffb9cf; }
+[data-service="S"] { --stop-color: #ffe09f; }
+.elevator-map-stop, .elevator-map-link {
+  grid-row: 1; align-self: center; pointer-events: none;
+}
+.elevator-map-link { z-index: 1; border-top: 2px dashed #ffc684; }
+.elevator-map-stop { z-index: 3; justify-self: center; }
+.elevator-map-stop[data-transfer="true"] { box-shadow: 0 0 0 1px #ffc684; }
 #heatmap-mode { max-width: 46%; }
 @media (max-width: 720px) {
   .blueprint-head { column-gap: 6px; padding-inline: 10px; }
