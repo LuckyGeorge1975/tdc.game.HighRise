@@ -66,6 +66,15 @@
     <div class="layout" id="layout">
       <aside class="panel construction" id="construction" data-compact-target="build-rooms-panel" aria-labelledby="construction-title">
         <h2 id="construction-title"><span data-icon="hammer"></span>Bauen</h2>
+        <div class="build-room-filter" id="build-room-filter" hidden>
+          <label for="build-room-category">Raumtyp</label>
+          <select id="build-room-category">
+            <option value="all">Alle Räume</option>
+            <option value="housing">Wohnen</option>
+            <option value="business">Gewerbe</option>
+            <option value="service">Service</option>
+          </select>
+        </div>
         <div role="group" aria-label="Räume" aria-describedby="room-rent-note">
           <div class="build-list" id="build-list"></div>
         </div>
@@ -135,13 +144,13 @@
             <button type="button" id="floor-build" class="tool"><span class="tool-icon utility" data-icon="layers"></span><span class="tool-copy"><strong>Stockwerk</strong><small>Über dem Dach</small></span><b id="floor-price"></b></button>
             <button type="button" id="lift-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Aufzug</strong><small id="lift-label"></small></span><b id="lift-price"></b></button>
             <button type="button" id="express-build" class="tool"><span class="tool-icon utility" data-icon="lift"></span><span class="tool-copy"><strong>Schnellaufzug</strong><small id="express-label"></small></span><b id="express-price"></b></button>
-            <button type="button" id="loan-build" class="tool"><span class="tool-icon utility" data-icon="coin"></span><span class="tool-copy"><strong>Bankkredit</strong><small id="loan-label"></small></span><b id="loan-price"></b></button>
-            <button type="button" id="ad-build" class="tool"><span class="tool-icon utility" data-icon="people"></span><span class="tool-copy"><strong>Werbekampagne</strong><small id="ad-label"></small></span><b id="ad-price"></b></button>
-            <button type="button" id="rent-policy" class="tool"><span class="tool-icon utility" data-icon="wallet"></span><span class="tool-copy"><strong>Mietpolitik</strong><small id="rent-label"></small></span><b id="rent-price"></b></button>
-            <button type="button" id="insurance-build" class="tool" aria-pressed="false"><span class="tool-icon utility" data-icon="security"></span><span class="tool-copy"><strong>Versicherung</strong><small id="insurance-label"></small></span><b id="insurance-price"></b></button>
+            <button type="button" id="stairwell-build" class="tool"><span class="tool-icon utility" data-icon="layers"></span><span class="tool-copy"><strong>Treppenhaus</strong><small id="stairwell-label"></small></span><b id="stairwell-price"></b></button>
+            <button type="button" id="loan-build" class="tool" data-compact-target="build-operation-actions"><span class="tool-icon utility" data-icon="coin"></span><span class="tool-copy"><strong>Bankkredit</strong><small id="loan-label"></small></span><b id="loan-price"></b></button>
+            <button type="button" id="ad-build" class="tool" data-compact-target="build-operation-actions"><span class="tool-icon utility" data-icon="people"></span><span class="tool-copy"><strong>Werbekampagne</strong><small id="ad-label"></small></span><b id="ad-price"></b></button>
+            <button type="button" id="rent-policy" class="tool" data-compact-target="build-operation-actions"><span class="tool-icon utility" data-icon="wallet"></span><span class="tool-copy"><strong>Mietpolitik</strong><small id="rent-label"></small></span><b id="rent-price"></b></button>
+            <button type="button" id="insurance-build" class="tool" data-compact-target="build-operation-actions" aria-pressed="false"><span class="tool-icon utility" data-icon="security"></span><span class="tool-copy"><strong>Versicherung</strong><small id="insurance-label"></small></span><b id="insurance-price"></b></button>
             <button type="button" id="boulevard-build" class="tool"><span class="tool-icon utility" data-icon="cafe"></span><span class="tool-copy"><strong>Boulevard</strong><small id="boulevard-label"></small></span><b id="boulevard-price"></b></button>
             <button type="button" id="terrace-build" class="tool"><span class="tool-icon utility" data-icon="penthouse"></span><span class="tool-copy"><strong>Dachterrasse</strong><small id="terrace-label"></small></span><b id="terrace-price"></b></button>
-            <button type="button" id="stairwell-build" class="tool"><span class="tool-icon utility" data-icon="layers"></span><span class="tool-copy"><strong>Treppenhaus</strong><small id="stairwell-label"></small></span><b id="stairwell-price"></b></button>
             <button type="button" id="demolish" class="tool" aria-pressed="false"><span class="tool-icon utility" data-icon="close"></span><span class="tool-copy"><strong>Abriss</strong><small>Bis zu 50 % Gutschrift</small></span></button>
           </div>
           <details class="layout-tools" data-compact-target="build-layout-panel">
@@ -214,12 +223,16 @@
       <button type="button" role="tab" id="build-rooms" aria-controls="build-rooms-panel" aria-selected="true">Räume</button>
       <button type="button" role="tab" id="build-expansion" aria-controls="build-expansion-panel" aria-selected="false" tabindex="-1">Ausbau</button>
       <button type="button" role="tab" id="build-layout" aria-controls="build-layout-panel" aria-selected="false" tabindex="-1">Grundriss</button>
+      <button type="button" role="tab" id="build-operation" aria-controls="build-operation-panel" aria-selected="false" tabindex="-1">Betrieb</button>
     </div>
     <p id="build-feedback" role="status" hidden></p>
     <div class="workspace-sheet-content">
       <div role="tabpanel" id="build-rooms-panel" aria-labelledby="build-rooms" tabindex="0"></div>
       <div role="tabpanel" id="build-expansion-panel" aria-labelledby="build-expansion" tabindex="0" hidden></div>
       <div role="tabpanel" id="build-layout-panel" aria-labelledby="build-layout" tabindex="0" hidden></div>
+      <div role="tabpanel" id="build-operation-panel" aria-labelledby="build-operation" tabindex="0" hidden>
+        <div class="build-actions" id="build-operation-actions"></div>
+      </div>
     </div>
   </dialog>
 
