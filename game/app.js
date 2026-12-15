@@ -1,7 +1,9 @@
 import { initMobileWorkspace } from './mobile-workspace.js';
+import { initTowerZoom } from './tower-zoom.js';
 import { initGoalDialog } from './goal-dialog.js';
 import { initStatistics } from './statistics-ui.js';
 import { compareRooms } from './room-statistics.js';
+import { initElevatorMap } from './elevator-map-ui.js';
 import { trafficDayStats } from './statistics.js';
 import { drawIcons } from './icons.js';
 import { activateGraphics } from './graphics.js';
@@ -84,6 +86,7 @@ let traffic;
 let savedTrafficTick;
 let liftCars = [];
 let shaftDraft = null;
+let placement = null;
 let landings = new Map();
 let clock;
 const presentation = new TrafficPresentation();
@@ -133,6 +136,18 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
 drawIcons(graphics.icons);
 
 const workspace = initMobileWorkspace();
+const elevatorMap = initElevatorMap(grid, floor => {
+  jumpToFloor(floor);
+  const stops = [...byId(`tower-level-${floor}`).querySelectorAll('.elevator-map-stop[data-transfer="true"]')]
+    .map(stop => stop.getBoundingClientRect());
+  if (stops.length) {
+    const view = viewport.getBoundingClientRect();
+    const left = Math.min(...stops.map(stop => stop.left));
+    const right = Math.max(...stops.map(stop => stop.right));
+    viewport.scrollLeft += (left + right) / 2 - (view.left + view.width / 2);
+  }
+  viewport.scrollIntoView({ block: 'nearest' });
+});
 const goalDialog = initGoalDialog(() => {
   delete state.pendingGoal;
   lastFrame = performance.now();
@@ -225,7 +240,7 @@ function selectTool(type) {
   }
   selected = type;
   shaftDraft = null;
-  clearPreview();
+  clearPlacement();
   const starts = updateTools();
   if (type === 'shaft') announce(starts ? 'Wähle eine markierte Spalte für den Schacht.' :
     'Für den Schacht ist eine freie Spalte auf allen Etagen und ausreichendes Budget nötig.', !starts);
@@ -636,9 +651,10 @@ function drawTower() {
     }
     rows.push(row);
   }
-  clearPreview();
+  clearPlacement();
   liftCars = [];
   grid.replaceChildren(...rows, peopleLayer);
+  elevatorMap.render(state, heatmapMode.value === 'elevators');
   markBuildStarts();
   refreshHeatmap();
   ensureCars();
@@ -673,7 +689,7 @@ function drawTower() {
 
 function updateTowerNav() {
   // Kleine Überstände im Startturm brauchen noch keine eigene Navigation.
-  const rowHeight = (byId('tower-level-1') ?? byId('tower-level-0')).offsetHeight;
+  const rowHeight = (byId('tower-level-1') ?? byId('tower-level-0')).getBoundingClientRect().height;
   const hide = !bottomFloor(state) && viewport.scrollHeight - viewport.clientHeight < rowHeight;
   if (hide && towerNav.contains(document.activeElement)) viewport.focus({ preventScroll: true });
   towerNav.hidden = hide;
@@ -711,6 +727,7 @@ towerFloor.addEventListener('change', () => {
 });
 towerFloor.addEventListener('blur', () => { towerFloor.value = ''; });
 new ResizeObserver(updateTowerNav).observe(viewport);
+initTowerZoom(viewport, grid, updateTowerNav);
 
 function finishAction(result, success) {
   announce(result || success, Boolean(result));
@@ -791,6 +808,16 @@ function showPreview(cell) {
     preview.push(segment);
     return;
   }
+  if (!room && selected === 'demolish' && heatmapMode.value === 'normal') {
+    const shaft = extraShafts(state)[extraShaftAt(state, floor, column)];
+    if (!shaft) return;
+    for (let level = shaft.from; level <= (shaftCapFloor(state, shaft) || shaft.to); level++) {
+      const segment = getCell(level, column);
+      segment.classList.add('demolish-preview');
+      preview.push(segment);
+    }
+    return;
+  }
   if (!room && (!selected || selected === 'demolish' || heatmapMode.value !== 'normal')) return;
   let style;
   if (room) style = selected === 'demolish' && heatmapMode.value === 'normal' ? 'demolish-preview' : 'inspect-preview';
@@ -807,7 +834,7 @@ function showPreview(cell) {
 
 function refreshHeatmap() {
   const mode = heatmapMode.value;
-  displayedHeatmap = mode === 'normal' ? new Map() : heatmapValues(mode, heatmapPeriod.value, state, traffic);
+  displayedHeatmap = mode === 'normal' || mode === 'elevators' ? new Map() : heatmapValues(mode, heatmapPeriod.value, state, traffic);
   for (const [key, element] of roomVisuals) {
     const data = displayedHeatmap.get(key);
     const badge = element.lastElementChild;
@@ -825,6 +852,8 @@ function refreshHeatmapControls() {
   const legend = byId('heatmap-legend');
   const note = byId('heatmap-note');
   legend.hidden = note.hidden = byId('heatmap-bar').hidden = mode === 'normal';
+  byId('heatmap-key').hidden = mode === 'elevators';
+  elevatorMap.render(state, mode === 'elevators');
   viewport.closest('.blueprint').toggleAttribute('data-heatmap', mode !== 'normal');
   byId('tower-actions').hidden = mode !== 'normal';
   heatmapPeriod.hidden = byId('heatmap-period-label').hidden = mode !== 'visits';
@@ -835,7 +864,7 @@ function refreshHeatmapControls() {
     return item;
   }));
   note.textContent = HEATMAP_NOTES[mode] ?? '';
-  clearPreview();
+  clearPlacement();
   markBuildStarts();
   refreshHeatmap();
 }
@@ -931,10 +960,48 @@ function updateRoomDetails() {
 
 roomSheet.addEventListener('close', () => getCell(focusCell.floor, focusCell.column)?.focus({ preventScroll: true }));
 
-grid.addEventListener('pointerover', event => showPreview(event.target.closest('.cell')));
-grid.addEventListener('pointerleave', clearPreview);
-grid.addEventListener('focusin', event => showPreview(event.target.closest('.cell')));
-grid.addEventListener('focusout', clearPreview);
+const placementActions = byId('placement-actions');
+const placementConfirm = byId('placement-confirm');
+function clearPlacement() {
+  placement = null;
+  placementActions.hidden = true;
+  clearPreview();
+}
+
+function cancelPlacement() {
+  const { floor, column } = placement;
+  if (selected === 'elevator') {
+    selectTool(selected);
+  } else {
+    clearPlacement();
+    announce('Platzierung abgebrochen.');
+  }
+  getCell(floor, column)?.focus({ preventScroll: true });
+}
+
+byId('placement-cancel').addEventListener('click', cancelPlacement);
+placementConfirm.addEventListener('click', () => {
+  const { floor, column } = placement;
+  // Für die Raumdetails und den Fokus zählt das bestätigte Feld.
+  setFocus(floor, column, { focus: false });
+  clearPlacement();
+  applyGridAction(floor, column);
+  getCell(floor, column)?.focus({ preventScroll: true });
+});
+workspace.compact.addEventListener('change', () => {
+  if (placement) cancelPlacement();
+});
+
+for (const eventType of ['pointerover', 'focusin']) {
+  grid.addEventListener(eventType, event => {
+    if (!workspace.compact.matches) showPreview(event.target.closest('.cell'));
+  });
+}
+for (const eventType of ['pointerleave', 'focusout']) {
+  grid.addEventListener(eventType, () => {
+    if (!placement) clearPreview();
+  });
+}
 grid.addEventListener('keydown', event => {
   const cell = event.target.closest('.cell');
   const directions = { ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
@@ -949,6 +1016,38 @@ grid.addEventListener('click', event => {
   if (!cell) return;
   setFocus(Number(cell.dataset.floor), Number(cell.dataset.column));
   const { floor, column } = focusCell;
+  if (workspace.compact.matches) {
+    clearPlacement();
+    const room = roomAt(state, floor, column);
+    const placesOnGrid = selected && heatmapMode.value === 'normal' &&
+      (selected === 'shaft' || selected === 'void' || selected === 'demolish' ||
+        (selected === 'elevator' ? shaftDraft : !room));
+    if (placesOnGrid) {
+      const problem = selected === 'shaft' ? shaftProblem(state, column) :
+        selected === 'void' ? voidProblem(state, floor, column) :
+        selected === 'elevator' ? shaftPlacementProblem(floor, column) :
+        selected === 'demolish' ? (!room && extraShaftAt(state, floor, column) < 0 && 'Wähle einen bestehenden Raum für den Abriss.') :
+        roomProblem(state, selected, floor, column);
+      showPreview(cell);
+      if (problem) {
+        announce(problem, true);
+        return;
+      }
+      placement = { floor, column };
+      placementActions.hidden = false;
+      const field = `Feld ${column - leftColumn(state) + 1}`;
+      const location = selected === 'shaft' ? `Spalte ${column - leftColumn(state) + 1}` :
+        selected === 'elevator' ? `${floorLabel(shaftDraft.floor)} bis ${floorLabel(floor)} · ${field}` :
+        `${floorLabel(floor)} · ${field}`;
+      announce(location);
+      if (event.detail === 0) placementConfirm.focus({ preventScroll: true });
+      return;
+    }
+  }
+  applyGridAction(floor, column);
+});
+
+function applyGridAction(floor, column) {
   if (heatmapMode.value !== 'normal') {
     if (roomAt(state, floor, column)) {
       updateRoomDetails();
@@ -1027,7 +1126,7 @@ grid.addEventListener('click', event => {
     drawTower();
     getCell(floor, column).focus({ preventScroll: true });
   }
-});
+}
 function changeLayout(result, success, floor) {
   const feedback = byId('layout-feedback');
   feedback.textContent = result;
@@ -1409,6 +1508,10 @@ byId('help-open').addEventListener('click', () => help.showModal());
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || goalDialog.isOpen() || help.open || starsDialog.open || settingsDialog.open || statistics.isOpen() ||
       workspace.isOpen() || roomSheet.open || !selected) return;
+  if (placement) {
+    cancelPlacement();
+    return;
+  }
   if (document.activeElement === byId('clear-tool')) viewport.focus({ preventScroll: true });
   selectTool(null);
 });

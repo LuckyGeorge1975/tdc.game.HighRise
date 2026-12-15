@@ -1016,3 +1016,16 @@ test('Mit begrenzter Schachthöhe fahren Personen über mehrere Schächte bis in
   assert.ok(upper.length > 0 && upper.every(p => p.state !== 'riding' || p.ride));
   checkInvariants(traffic);
 });
+
+test('Umstiege zwischen Schächten nutzen nur Etagen mit einem durchgängigen Weg', () => {
+  const game = {
+    ...emptyGame(), floors: Array.from({ length: 14 }, () => []), basements: [[]],
+    shafts: [{ column: 9, from: 7, to: 12 }], voids: { 8: [7] },
+  };
+  const traffic = createTraffic(game);
+  assert.deepEqual(planRoute(traffic, 8, 12, 5, 9), [{ shaft: 0, to: 7 }, { shaft: 1, to: 12 }]);
+
+  game.voids[7] = [7];
+  syncPopulation(traffic, game);
+  assert.equal(planRoute(traffic, 8, 12, 5, 9), null);
+});

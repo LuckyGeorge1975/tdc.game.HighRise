@@ -94,6 +94,7 @@
               <option value="visits">Besuche</option>
               <option value="presence">Anwesenheit</option>
               <option value="paths">Wege</option>
+              <option value="elevators">Aufzüge</option>
             </select>
           </header>
           <div class="heatmap-bar" id="heatmap-bar" hidden>
@@ -102,6 +103,15 @@
               <option value="yesterday">Gestern</option>
               <option value="today">Heute</option>
             </select>
+            <div id="elevator-map-controls" hidden>
+              <select id="elevator-map-transfer" aria-label="Umstieg wählen"></select>
+              <span id="elevator-map-empty" hidden>Keine Umstiege</span>
+            </div>
+            <details id="elevator-map-key" hidden>
+              <summary>Halte je Schacht</summary>
+              <ul id="elevator-map-legend"></ul>
+              <p>Reguläre Halte sind beschriftet. Eine gestrichelte Linie verbindet Schächte, zwischen denen du auf dieser Etage umsteigen kannst.</p>
+            </details>
             <details id="heatmap-key" open>
               <summary>Legende</summary>
               <ul id="heatmap-legend" aria-label="Legende" hidden></ul>
@@ -114,7 +124,13 @@
               <button type="button" class="build-status-button" id="clear-tool" hidden>Abwählen</button>
               <button type="button" class="build-status-button" id="undo-demolition" hidden>Abriss rückgängig</button>
             </div>
-            <span id="message" role="status"></span>
+            <div class="build-feedback-row">
+              <span id="message" role="status"></span>
+              <div id="placement-actions" role="group" aria-label="Platzierung" hidden>
+                <button type="button" id="placement-confirm" aria-label="Platzierung bestätigen">✓</button>
+                <button type="button" id="placement-cancel" aria-label="Platzierung abbrechen">✕</button>
+              </div>
+            </div>
             <span id="lift-service" aria-live="polite" hidden></span>
           </div>
           <div id="tower-nav" role="group" aria-label="Turm-Navigation" hidden>
@@ -136,6 +152,11 @@
             </div>
           </div>
           <footer class="blueprint-footer">
+            <div class="tower-zoom" data-compact-target="zoom-mobile" role="group" aria-label="Turmzoom">
+              <button type="button" class="build-status-button" id="zoom-out" aria-label="Turm verkleinern">−</button>
+              <button type="button" class="build-status-button" id="zoom-reset" aria-label="Turmzoom zurücksetzen">100 %</button>
+              <button type="button" class="build-status-button" id="zoom-in" aria-label="Turm vergrößern">+</button>
+            </div>
             <span class="save-state" id="save-state" data-compact-target="info-links"></span>
             <button type="button" class="build-status-button" id="settings-open-mobile" data-compact-target="info-links" aria-haspopup="dialog" aria-controls="settings">Einstellungen</button>
           </footer>
@@ -216,6 +237,7 @@
 
   <nav class="workspace-toolbar" aria-label="Spielbereiche">
     <button type="button" id="build-open" aria-haspopup="dialog" aria-controls="build-sheet" data-icon="hammer">Bauen</button>
+    <div id="zoom-mobile"></div>
     <button type="button" id="info-open" aria-haspopup="dialog" aria-controls="info-sheet" data-icon="activity">Info<span id="info-marker" hidden> · Hinweis</span></button>
   </nav>
 

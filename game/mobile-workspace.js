@@ -107,6 +107,7 @@ export function initMobileWorkspace() {
     activateInfo(byId('info-overview'), true);
   });
   return {
+    compact,
     isOpen: () => build.open || info.open,
     updateRoomFilters,
     openBuild(defaultTab) {
