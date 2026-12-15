@@ -1128,3 +1128,19 @@ test('Mobiles Stadtziel zeigt neue Räume und Risiken und wartet auf Bestätigun
     await expect(goal).toBeHidden();
   } finally { await page.close(); }
 });
+
+test('Aussparungen lassen sich setzen, werden als Fassadenloch gezeichnet und in der Wege-Ansicht ausgewertet', async ({ page }) => {
+  const game = { ...newGame(), speed: 0, cash: 50000, floors: [[], [{ type: 'office', start: 0 }], []] };
+  await page.addInitScript(saved => { if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', saved); } }, JSON.stringify(game));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('./');
+  await page.getByText('Grundriss erweitern').click();
+  await page.locator('#toggle-void').click();
+  const cell = page.locator('#tower-level-2 .cell').last();
+  await cell.click();
+  await expect(page.locator('.cell.void')).toHaveCount(1);
+  await expect(page.locator('#message')).toContainText('Aussparung geschaffen');
+  await page.locator('#heatmap-mode').selectOption('paths');
+  await expect(page.locator('.room[data-heat]')).toHaveCount(1);
+  await expect(page.locator('#heatmap-legend')).toContainText('bis 3 Felder');
+});
