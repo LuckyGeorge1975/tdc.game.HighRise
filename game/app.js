@@ -20,7 +20,7 @@ import {
   PARKING_BONUS, PARKING_MAX,
   PENTHOUSE_FULL_SATISFACTION, penthouseFactor, NOISE_FACTOR, NOISE_RADIUS, NOISE_SENSITIVE, noisyFloors,
   condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_RELIABILITY, SECURITY_FLOORS, securityCoverage,
-  starRating, STAR_BONUS, takeLoan, repayLoan, importGame, LOAN_AMOUNT, LOAN_INSTALLMENT, voidAt, voidCount, voidProblem, toggleVoid, VOID_COST, extraShafts, extraShaftAt, extraShaftProblem, buildExtraShaft, removeExtraShaft, shaftCapFloor, shaftCost, MAX_EXTRA_SHAFTS, SHAFT_MIN_SPAN, startAd, buildStairwell, STAIRWELL_COST, STAIRWELL_MIN_FLOORS, boulevardLevel, BOULEVARD_COSTS, buildBoulevard, buildTerrace, TERRACE_COST, TERRACE_MIN_FLOORS, terraceNet, toggleInsurance, insurancePremium, RENT_POLICIES, rentPolicy, cycleRentPolicy, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
+  starRating, STAR_BONUS, takeLoan, repayLoan, importGame, LOAN_AMOUNT, LOAN_INSTALLMENT, voidAt, voidCount, voidProblem, toggleVoid, VOID_COST, extraShafts, extraShaftAt, extraShaftProblem, buildExtraShaft, removeExtraShaft, shaftCapFloor, shaftCost, MAX_EXTRA_SHAFTS, MAX_SHAFT_SPAN, mainShaftTop, SHAFT_MIN_SPAN, startAd, buildStairwell, STAIRWELL_COST, STAIRWELL_MIN_FLOORS, boulevardLevel, BOULEVARD_COSTS, buildBoulevard, buildTerrace, TERRACE_COST, TERRACE_MIN_FLOORS, terraceNet, toggleInsurance, insurancePremium, RENT_POLICIES, rentPolicy, cycleRentPolicy, AD_COST, AD_HOURS, STAR_LEVELS, adjustedHourlyNet,
   overdraftInterest, OVERDRAFT_DAILY_RATE, vipPotentialBonus, VIP_MIN_STARS, VIP_MIN_SATISFACTION, VIP_PRESS_PENALTY,
 } from './simulation.js';
 import {
@@ -202,7 +202,7 @@ function selectTool(type) {
   if (type === 'shaft') announce(starts ? 'Wähle eine markierte Spalte für den Schacht.' :
     'Für den Schacht ist eine freie Spalte auf allen Etagen und ausreichendes Budget nötig.', !starts);
   else if (type === 'elevator') announce(extraShafts(state).length >= MAX_EXTRA_SHAFTS ? `Mehr als ${MAX_EXTRA_SHAFTS} Zwischenaufzüge sind nicht möglich.` :
-    'Wähle das untere Ende des Zwischenaufzugs, dann das obere Ende in derselben Spalte. Über dem Schacht belegt das Aufzugshäuschen ein Feld.');
+    `Wähle das untere Ende des Zwischenaufzugs, dann das obere Ende in derselben Spalte (höchstens ${MAX_SHAFT_SPAN} Etagen). Über dem Schacht belegt das Aufzugshäuschen ein Feld.`);
   else if (type === 'void') announce('Wähle ein Feld für eine Aussparung in der Fassade (oder eine bestehende zum Schließen). Der Weg zum Aufzug muss frei bleiben.');
   else if (type === 'demolish') announce('Wähle einen Raum für den Abriss. Verkaufte Eigentumswohnungen bringen 0 € Gutschrift.');
   else if (!type) announce('Bauwerkzeug abgewählt.');
@@ -273,7 +273,7 @@ function updateTools() {
   byId('move-shaft').setAttribute('aria-pressed', String(selected === 'shaft'));
   byId('toggle-void').setAttribute('aria-pressed', String(selected === 'void'));
   byId('build-extra-shaft').setAttribute('aria-pressed', String(selected === 'elevator'));
-  byId('build-extra-shaft').querySelector('small').textContent = `${extraShafts(state).length}/${MAX_EXTRA_SHAFTS} · ab ${money(shaftCost(1, SHAFT_MIN_SPAN))}`;
+  byId('build-extra-shaft').querySelector('small').textContent = `${extraShafts(state).length}/${MAX_EXTRA_SHAFTS} · max. ${MAX_SHAFT_SPAN} Etagen`;
   byId('toggle-void').querySelector('small').textContent = `${voidCount(state)} · ${money(VOID_COST)}`;
   byId('floor-build').disabled = state.floors.length >= MAX_FLOORS;
   byId('floor-price').textContent = state.floors.length >= MAX_FLOORS ? 'Maximum' : money(FLOOR_COST);
@@ -556,7 +556,7 @@ function drawTower() {
       }
     }
     const shaft = document.createElement('div');
-    shaft.className = 'shaft';
+    shaft.className = floor > mainShaftTop(state) ? 'shaft blind' : 'shaft';   // über der Reichweite bedient der Hauptschacht keine Etage mehr
     shaft.setAttribute('aria-hidden', 'true');
     row.append(shaft);
     if (floor > 0) {

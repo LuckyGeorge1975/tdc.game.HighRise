@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SimulationClock } from '../game/simulation-clock.js';
 import { TrafficPresentation } from '../game/traffic-presentation.js';
-import { newGame as emptyGame, extendWidth, digBasement, moveShaft, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend, isExpressStop } from '../game/simulation.js';
+import { newGame as emptyGame, extendWidth, digBasement, moveShaft, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend, isExpressStop, MAX_SHAFT_SPAN } from '../game/simulation.js';
 import {
   TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, applyStairs, stairConfig, STAIRWELL_CONFIG, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
   queueOnFloor, venueVisits, venueMeasurement, restoreTraffic, planRoute, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
@@ -14,10 +14,16 @@ const newGame = () => ({
   floors: [[], [{ type: 'office', start: 0 }, { type: 'flat', start: 7 }], [{ type: 'office', start: 6 }]],
 });
 
+// Hohe Türme brauchen einen Zwischenaufzug (Spalte 3, neben dem Hauptschacht) für alle Etagen über der Reichweite des Hauptschachts.
+const serveUpperFloors = game => {
+  if (game.floors.length > MAX_SHAFT_SPAN) game.shafts = [{ column: 3, from: MAX_SHAFT_SPAN - 2, to: game.floors.length - 1 }];
+};
+
 function tower(floors, rooms = [['office', 0], ['office', 6], ['flat', 9]]) {
   const game = newGame();
   game.cash = 1e9;
   while (game.floors.length < floors) buildFloor(game);
+  serveUpperFloors(game);
   for (let floor = 1; floor < floors; floor++) {
     game.floors[floor] = [];
     for (const [type, column] of rooms) buildRoom(game, type, floor, column);
@@ -280,6 +286,7 @@ test('Wer in der Lobby zu lange wartet, gibt auf; ein ausreichender Aufzug verhi
 
 test('Dauerhaft überlastete Räume warnen, dann ziehen die Mieter aus', () => {
   const game = tower(15);
+  delete game.shafts;                                                    // ältere Türme ohne Zwischenaufzug: alles hängt an einer Kabine
   const traffic = createTraffic(game, { seed: 2, cars: 1 });
   const events = [];
   for (let day = 0; day < 8; day++) {
@@ -490,7 +497,7 @@ test('Der Schnellaufzug hält nur in Sky-Lobbys, nimmt nur passende Fahrgäste m
   game.express = 1;
   const traffic = createTraffic(game, { seed: 2, cars: 1, express: 1, serviceChance: 0 });
   const express = traffic.cars.find(car => car.express);
-  assert.equal(traffic.cars.length, 2);
+  assert.equal(traffic.cars.filter(car => !car.shaft).length, 2);
   let transfers = 0;
   for (let i = 0; i < 2 * TICKS_PER_DAY; i++) {
     tick(traffic);
@@ -498,7 +505,7 @@ test('Der Schnellaufzug hält nur in Sky-Lobbys, nimmt nur passende Fahrgäste m
     if (express.phase === 'doors') assert.ok(isExpressStop(express.floor), `Halt in Etage ${express.floor}`);
     for (const id of express.load) {
       const p = traffic.persons.find(person => person.id === id);
-      assert.ok(isExpressStop(p.via ?? p.leg.floor), 'Fahrgast will zu einer Sky-Lobby');
+      assert.ok(isExpressStop(p.ride?.to ?? p.via ?? p.leg.floor), 'Fahrgast will zu einer Sky-Lobby');
       if (p.via !== null) transfers++;
     }
   }
@@ -618,7 +625,7 @@ test('Zwei Schnellkabinen halten nur in Sky-Lobbys, werden nie gewartet und lass
   const traffic = createTraffic(game, { seed: 2, cars: 2, express: 2, serviceChance: 1 });
   const express = traffic.cars.filter(car => car.express);
   assert.equal(express.length, 2);
-  assert.equal(traffic.cars.length, 4);
+  assert.equal(traffic.cars.filter(car => !car.shaft).length, 4);
   for (let i = 0; i < 2 * TICKS_PER_DAY; i++) {
     tick(traffic);
     for (const car of express) {
@@ -864,6 +871,7 @@ test('Penthaus-Bewohner essen im Haus und gehen ins Kino', () => {
   game.cash = 1e9;
   game.milestone = 5;
   game.floors = Array.from({ length: 12 }, () => []);
+  serveUpperFloors(game);
   buildRoom(game, 'penthouse', 11, 0);
   buildRoom(game, 'restaurant', 2, 0);
   buildRoom(game, 'cinema', 3, 0);
@@ -971,6 +979,40 @@ test('Routenwahl: Zwischenaufzug nur bei Vorteil, bei überfülltem Hauptschacht
   assert.equal(planRoute(t, 6, 14, 5, 5), null);
   t.waiting['6'] = Array(30).fill(0);                                      // der Hauptschacht ist auf Etage 6 überfüllt
   assert.deepEqual(planRoute(t, 6, 9, 5, 5), [{ shaft: 1, to: 9 }]);
-  assert.deepEqual(planRoute(t, 6, 14, 5, 5), [{ shaft: 1, to: 10 }, { shaft: 0, to: 14 }]);
+  const mixed = planRoute(t, 6, 14, 5, 5);                                 // erst der Zwischenaufzug, Umstieg irgendwo im gemeinsamen Bereich
+  assert.deepEqual(mixed.map(ride => ride.shaft), [1, 0]);
+  assert.ok(mixed[0].to >= 7 && mixed[0].to <= 10 && mixed[1].to === 14);
   assert.equal(planRoute({ cols: [5], ranges: [], waiting: {} }, 1, 9, 5, 5), null);
+});
+
+test('Routenwahl bei begrenzter Schachthöhe: Umstieg in der Überlappung, auch über zwei Zwischenaufzüge', () => {
+  const t = { mainRange: { from: 0, to: 9 }, ranges: [{ from: 8, to: 14 }, { from: 13, to: 19 }], cols: [5, 9, 2], waiting: {} };
+  const up = planRoute(t, 0, 12, 5, 5);                                                            // Hauptschacht bis zum Umstieg (8 oder 9), dann weiter
+  assert.deepEqual(up.map(ride => ride.shaft), [0, 1]);
+  assert.ok(up[0].to >= 8 && up[0].to <= 9 && up[1].to === 12);
+  const down = planRoute(t, 12, 0, 5, 5);
+  assert.deepEqual(down.map(ride => ride.shaft), [1, 0]);
+  assert.ok(down[0].to >= 8 && down[0].to <= 9 && down[1].to === 0);
+  const far = planRoute(t, 0, 17, 5, 5);                                                           // drei Fahrten
+  assert.deepEqual(far.map(ride => ride.shaft), [0, 1, 2]);
+  assert.ok(far[1].to >= 13 && far[1].to <= 14 && far[2].to === 17);
+  assert.equal(planRoute(t, 2, 7, 5, 5), null);                                                    // innerhalb der Hauptzone: der Hauptschacht
+  const legacy = { mainRange: { from: 0, to: 9 }, ranges: [{ from: 3, to: 5 }], cols: [5, 9], waiting: {} };
+  assert.equal(planRoute(legacy, 0, 12, 5, 5), null);                                              // Etage ohne Schacht: Hauptschacht als Rückfall
+});
+
+test('Mit begrenzter Schachthöhe fahren Personen über mehrere Schächte bis in den Turm und es bleibt konsistent', () => {
+  const game = tower(14);
+  assert.ok(game.shafts?.length);
+  const traffic = createTraffic(game, { seed: 5, cars: 2 });
+  let upperRides = 0;
+  for (let step = 0; step < TICKS_PER_DAY; step++) {
+    tick(traffic);
+    for (const id of traffic.cars.find(car => car.shaft)?.load ?? []) if (traffic.persons.find(p => p.id === id)) upperRides++;
+    if (step % 400 === 0) checkInvariants(traffic);
+  }
+  assert.ok(upperRides > 0, 'Der Zwischenaufzug im oberen Bereich wurde nie genutzt');
+  const upper = traffic.persons.filter(p => p.roomFloor >= 11);
+  assert.ok(upper.length > 0 && upper.every(p => p.state !== 'riding' || p.ride));
+  checkInvariants(traffic);
 });

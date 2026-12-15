@@ -275,6 +275,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   background: #273b49 var(--art-shaft) center / 100% 100% no-repeat;
 }
 .shaft.extra { z-index: 1; }
+.shaft.blind { opacity: .35; }   /* über der Reichweite des Hauptschachts */
 .shaft-cap {
   z-index: 1; display: grid; place-items: center; margin: 12% 4% 0; background: #36485a; border: 2px solid #7790a3; border-radius: 3px;
   color: #cfe0ec; font: 700 7px ui-monospace, monospace; text-transform: uppercase;

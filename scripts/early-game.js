@@ -1,6 +1,6 @@
 // Einfacher Spieler-Bot zum Messen der Frühphase (Balancing): baut Büros und Wohnungen, sobald Geld da ist,
 // erweitert den Aufzug bei Stress und baut Stockwerke für die Stadtziele. Zeigt, in welcher Spielstunde die Ziele fallen.
-import { newGame, buildFloor, buildRoom, upgradeLift, advanceHour, hourlyNet, population, GOALS, ROOM_TYPES, FLOOR_COST, LIFT_COST, MAX_FLOORS } from '../game/simulation.js';
+import { newGame, buildFloor, buildRoom, buildExtraShaft, extraShafts, mainShaftTop, COLUMNS, MAX_SHAFT_SPAN, upgradeLift, advanceHour, hourlyNet, population, GOALS, ROOM_TYPES, FLOOR_COST, LIFT_COST, MAX_FLOORS } from '../game/simulation.js';
 import { createTraffic, runTicks, liveStats, setCars, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
 // Einfacher Spieler: baut Büros/Wohnungen, wenn Geld da ist, Aufzug bei Bedarf, Stockwerke für Ziele.
@@ -15,6 +15,14 @@ export function play(hours, seed = 1, mult = 1) {
       const wantFloors = goal ? goal.floors : MAX_FLOORS;
       const live = liveStats(t);
       if (g.lift < 3 && live.meanPeak > 45 && g.cash >= LIFT_COST * (g.lift) + 3000) { if (!upgradeLift(g)) { } setCars(t, g.lift, g.express); built = true; continue; }
+      // über der Reichweite des Hauptschachts braucht der Turm Zwischenaufzüge (Umstieg in der obersten Etage des vorigen Schachts)
+      const covered = Math.max(mainShaftTop(g), ...extraShafts(g).map(shaft => shaft.to));
+      if (g.floors.length - 1 >= covered + 2 && extraShafts(g).length < 3) {
+        const from = covered - 1;
+        const to = Math.min(g.floors.length - 1, from + MAX_SHAFT_SPAN - 1);
+        for (let c = COLUMNS - 1; c >= 0 && !built; c--) if (g.cash >= 14000 + 1500 + 1000 * (to - from) && buildExtraShaft(g, c, from, to) === '') built = true;
+        if (built) continue;
+      }
       // freien Platz suchen: Büro bevorzugt, jede dritte Wohnung
       const wantType = (population(g) % 13 < 8) ? 'office' : 'flat';
       for (let f = 1; f < g.floors.length && !built; f++) for (const c of [0, 6, 9]) {
