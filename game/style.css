@@ -151,6 +151,9 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .blueprint-title-dot { width: 8px; height: 8px; background: var(--teal); border-radius: 50%; }
 #drawing-caption { font: 10px ui-monospace, monospace; letter-spacing: .09em; color: var(--muted); }
 .blueprint-footer { justify-content: flex-end; min-height: 36px; font-size: 11px; color: var(--muted); }
+.tower-zoom { display: flex; gap: 4px; margin-right: auto; }
+.tower-zoom button { min-width: 44px; min-height: 44px; font-size: 16px; }
+#zoom-reset { min-width: 64px; font-size: 12px; font-variant-numeric: tabular-nums; }
 #settings-open-mobile { display: none; }
 #lift-service { margin-right: auto; color: var(--danger); }
 .build-status {
@@ -185,12 +188,17 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   min-width: 0; padding: 3px 6px; border: 1px solid #526477; background: #202b38;
   color: var(--text); font: inherit; border-radius: 5px;
 }
-.viewport { height: clamp(350px, 50vh, 650px); overflow: auto; background: #203348; }
+.viewport {
+  height: clamp(350px, 50vh, 650px); overflow: auto; overflow-anchor: none;
+  container-type: inline-size; touch-action: pan-x pan-y; background: #203348;
+}
 .scene {
   --tower-left: 52px;
   --tower-right: 40px;
+  --scene-width: max(420px, calc(100cqw + var(--extra-columns, 0) * 24px));
   position: relative; display: flex; justify-content: center; align-items: end;
-  min-width: max(420px, calc(100% + var(--extra-columns, 0) * 24px)); min-height: 100%; padding-block: 72px 30px;
+  min-width: max(100%, calc(min(var(--scene-width), 912px) * var(--tower-zoom, 1)));
+  min-height: 100%; padding-block: 72px 30px;
   overflow: clip; isolation: isolate;
   background:
     linear-gradient(#a0c9e212 1px, transparent 1px),
@@ -204,6 +212,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   --foundation-height: 10px;
   /* Das Straßenniveau liegt unter der Lobby und über allen Kellergeschossen. */
   --below-grade: calc(var(--basement-count, 0) * var(--floor-height) + var(--foundation-height));
+  zoom: var(--tower-zoom, 1);
   position: relative; width: 100%; padding-inline: var(--tower-left) var(--tower-right);
 }
 .skyline, .street {
@@ -223,7 +232,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .tower {
   --tower-edge: 3px;
   --tower-columns: repeat(var(--columns, 12), minmax(0, 1fr));
-  position: relative; width: min(100%, 820px); margin-inline: auto;
+  position: relative; width: min(100%, 820px, calc(var(--scene-width) - var(--tower-left) - var(--tower-right))); margin-inline: auto;
 }
 .rooftop {
   display: grid; grid-template-columns: var(--tower-columns); justify-items: center; align-items: end;
@@ -456,7 +465,7 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
   #drawing-caption { display: none; }
   #tower-nav:not([hidden]) { grid-template-columns: auto minmax(0, 1fr) auto; justify-content: stretch; padding-inline: 8px; }
   .viewport { height: clamp(270px, 40svh, 370px); }
-  .scene { --tower-left: 34px; --tower-right: 15px; min-width: calc(100% + var(--extra-columns, 0) * 24px); padding-block: 28px 20px; }
+  .scene { --tower-left: 34px; --tower-right: 15px; --scene-width: calc(100cqw + var(--extra-columns, 0) * 24px); padding-block: 28px 20px; }
   .operations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .operations .activity { grid-column: span 2; border-left: 0; border-top: 1px solid var(--line); }
 }

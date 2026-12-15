@@ -36,7 +36,8 @@
     overscroll-behavior: contain;
   }
   .game-workspace .scene { align-items: center; }
-  .game-workspace .blueprint-footer { display: none; }
+  .game-workspace .blueprint-footer { justify-content: center; padding: 4px 8px; }
+  .game-workspace .tower-zoom { margin: 0; }
   .game-workspace .blueprint-head { min-height: 44px; padding-block: 4px; }
   .game-workspace .build-status { padding-block: 4px; }
   .game-workspace .build-status .build-status-button { min-height: 32px; }

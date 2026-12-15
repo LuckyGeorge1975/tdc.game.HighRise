@@ -949,9 +949,34 @@ test('Mobiler Leerstart hält Turm und Aktionen ohne Seitenscrollen erreichbar',
     await second.tap();
     await first.tap();
     await expect(page.locator('#message')).toHaveText('Etage 1 · Feld 1');
+    const zoomIn = page.getByRole('button', { name: 'Turm vergrößern' });
+    const zoomLevel = page.getByRole('button', { name: /Turmzoom zurücksetzen/ });
+    const width = (await first.boundingBox()).width;
+    await zoomIn.tap();
+    await expect(zoomLevel).toHaveText('125 %');
+    expect((await first.boundingBox()).width).toBeGreaterThan(width * 1.2);
+    await expect(first).toHaveClass(/preview/);
+
+    const bounds = await viewport.boundingBox();
+    const midX = Math.floor(bounds.x + bounds.width / 2);
+    const midY = Math.floor(bounds.y + bounds.height / 2);
+    const session = await page.context().newCDPSession(page);
+    const touch = (type, offset = 0) => session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [
+        { x: midX - offset, y: midY, id: 1 }, { x: midX + offset, y: midY, id: 2 },
+      ],
+    });
+    await touch('touchStart', 40);
+    await touch('touchMove', 56);
+    await touch('touchEnd');
+    await expect(zoomLevel).toHaveText('175 %');
+    await expect(first).toHaveClass(/preview/);
     await expect(cash).toHaveText(balance);
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(915);
-    await page.screenshot({ path: 'test-results/mobile-placement.png' });
+    await page.screenshot({ path: 'test-results/mobile-zoom.png', scale: 'css' });
+    await zoomLevel.tap();
+    await expect(zoomLevel).toHaveText('100 %');
     await confirmPlacement(page).tap();
     await expect(cash).not.toHaveText(balance);
     await expect(confirmPlacement(page)).toBeHidden();
@@ -983,6 +1008,34 @@ test('Mobiler Leerstart hält Turm und Aktionen ohne Seitenscrollen erreichbar',
     await expect(page.locator('#tower-actions')).toBeVisible();
     await expect(page.locator('.operations')).toBeVisible();
   } finally { await page.close(); }
+});
+
+test('Desktop-Zoom behält den Turmausschnitt und funktioniert in der Heatmap', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const saved = { ...newGame(), speed: 0 };
+  while (saved.floors.length < 14) saved.floors.push([]);
+  await page.addInitScript(game => localStorage.setItem('highrise.save.v1', JSON.stringify(game)), saved);
+  await page.goto('./');
+  await page.getByLabel('Ansicht', { exact: true }).selectOption('paths');
+  await page.getByLabel('Etage im Turm wählen').selectOption('7');
+  const floor = page.locator('#tower-level-7');
+  const viewport = page.locator('#viewport');
+  const start = await floor.boundingBox();
+  await page.getByRole('button', { name: 'Turm vergrößern' }).click();
+  const enlarged = await floor.boundingBox();
+  expect(enlarged.height).toBeCloseTo(start.height * 1.25, 0);
+  const view = await viewport.boundingBox();
+  expect(Math.abs(enlarged.y + enlarged.height / 2 - (view.y + view.height / 2))).toBeLessThan(3);
+  const zoomOut = page.getByRole('button', { name: 'Turm verkleinern' });
+  for (const step of ['100 %', '75 %', '50 %']) {
+    await zoomOut.click();
+    await expect(page.getByRole('button', { name: /Turmzoom zurücksetzen/ })).toHaveText(step);
+  }
+  const zoomLevel = page.getByRole('button', { name: /Turmzoom zurücksetzen/ });
+  await expect(zoomLevel).toHaveText('50 %');
+  await expect(zoomOut).toBeDisabled();
+  await zoomLevel.click();
+  await expect(zoomLevel).toHaveText('100 %');
 });
 
 test('Brand, Dispo und Nachtclub sind im mobilen Arbeitsbereich sichtbar', async ({ browser, baseURL }) => {

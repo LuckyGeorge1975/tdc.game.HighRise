@@ -1,4 +1,5 @@
 import { initMobileWorkspace } from './mobile-workspace.js';
+import { initTowerZoom } from './tower-zoom.js';
 import { initGoalDialog } from './goal-dialog.js';
 import { initStatistics } from './statistics-ui.js';
 import { compareRooms } from './room-statistics.js';
@@ -674,7 +675,7 @@ function drawTower() {
 
 function updateTowerNav() {
   // Kleine Überstände im Startturm brauchen noch keine eigene Navigation.
-  const rowHeight = (byId('tower-level-1') ?? byId('tower-level-0')).offsetHeight;
+  const rowHeight = (byId('tower-level-1') ?? byId('tower-level-0')).getBoundingClientRect().height;
   const hide = !bottomFloor(state) && viewport.scrollHeight - viewport.clientHeight < rowHeight;
   if (hide && towerNav.contains(document.activeElement)) viewport.focus({ preventScroll: true });
   towerNav.hidden = hide;
@@ -712,6 +713,7 @@ towerFloor.addEventListener('change', () => {
 });
 towerFloor.addEventListener('blur', () => { towerFloor.value = ''; });
 new ResizeObserver(updateTowerNav).observe(viewport);
+initTowerZoom(viewport, grid, updateTowerNav);
 
 function finishAction(result, success) {
   announce(result || success, Boolean(result));
