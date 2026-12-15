@@ -1284,7 +1284,7 @@ test('Ein Zwischenaufzug wird in zwei Klicks gebaut, hat ein Aufzugshäuschen un
   await page.getByText('Grundriss erweitern').click();
   await page.locator('#build-extra-shaft').click();
   await page.locator('#tower-level-2 .cell[data-column="8"]').click();
-  await expect(page.locator('#message')).toContainText('obere Ende');
+  await expect(page.locator('#message')).toContainText('markiertes oberes Ende');
   await page.locator('#tower-level-5 .cell[data-column="8"]').click();
   await expect(page.locator('#message')).toContainText('Zwischenaufzug von');
   await expect(page.locator('.shaft.extra')).toHaveCount(4);
@@ -1324,6 +1324,7 @@ test('Mobiler Zwischenaufzug zeigt Reichweite und behält die Startetage nach ei
     await cell(14, 9).tap();
     await expect(page.locator('#message')).toContainText('höchstens 10 Etagen');
     await expect(cell(4, 9)).toHaveClass(/shaft-start/);
+    await expect(cell(13, 9)).not.toHaveClass(/blocked/);
 
     await navigation.selectOption('13');
     await expect(cell(13, 9)).toHaveClass(/build-start/);
