@@ -195,9 +195,11 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .scene {
   --tower-left: 52px;
   --tower-right: 40px;
+  --tower-max-width: 820px;
   --scene-width: max(420px, calc(100cqw + var(--extra-columns, 0) * 24px));
+  --stage-max-width: calc(var(--tower-max-width) + var(--tower-left) + var(--tower-right));
   position: relative; display: flex; justify-content: center; align-items: end;
-  min-width: max(100%, calc(min(var(--scene-width), 912px) * var(--tower-zoom, 1)));
+  min-width: max(100%, calc(min(var(--scene-width), var(--stage-max-width)) * var(--tower-zoom, 1)));
   min-height: 100%; padding-block: 72px 30px;
   overflow: clip; isolation: isolate;
   background:
@@ -232,7 +234,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
 .tower {
   --tower-edge: 3px;
   --tower-columns: repeat(var(--columns, 12), minmax(0, 1fr));
-  position: relative; width: min(100%, 820px, calc(var(--scene-width) - var(--tower-left) - var(--tower-right))); margin-inline: auto;
+  position: relative; width: min(100%, var(--tower-max-width), calc(var(--scene-width) - var(--tower-left) - var(--tower-right))); margin-inline: auto;
 }
 .rooftop {
   display: grid; grid-template-columns: var(--tower-columns); justify-items: center; align-items: end;

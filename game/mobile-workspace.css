@@ -36,7 +36,7 @@
     overscroll-behavior: contain;
   }
   .game-workspace .scene { align-items: center; }
-  .game-workspace .blueprint-footer { justify-content: center; padding: 4px 8px; }
+  .game-workspace .blueprint-footer { display: none; }
   .game-workspace .tower-zoom { margin: 0; }
   .game-workspace .blueprint-head { min-height: 44px; padding-block: 4px; }
   .game-workspace .build-status { padding-block: 4px; }
@@ -45,7 +45,7 @@
   .game-workspace .roof-build { min-height: 38px; }
   .workspace-toolbar {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     column-gap: 8px;
     padding: 8px 12px max(8px, env(safe-area-inset-bottom));
     background: var(--bg);
@@ -62,7 +62,8 @@
     font-weight: 700;
   }
   #info-open { border: 1px solid var(--line); background: var(--panel); color: var(--text); }
-  #info-open #info-marker { color: var(--accent); font-size: 11px; }
+  #info-open #info-marker { color: var(--accent); font-size: 0; }
+  #info-open #info-marker::after { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   .workspace-sheet[open] {
     position: fixed;
     inset: auto 0 0;
@@ -192,4 +193,7 @@
     color: var(--blue);
     cursor: pointer;
   }
+}
+@media (max-width: 365px) {
+  .workspace-toolbar > button[data-icon]::before { display: none; }
 }

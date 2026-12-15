@@ -142,7 +142,7 @@
             </div>
           </div>
           <footer class="blueprint-footer">
-            <div class="tower-zoom" role="group" aria-label="Turmzoom">
+            <div class="tower-zoom" data-compact-target="zoom-mobile" role="group" aria-label="Turmzoom">
               <button type="button" class="build-status-button" id="zoom-out" aria-label="Turm verkleinern">−</button>
               <button type="button" class="build-status-button" id="zoom-reset" aria-label="Turmzoom zurücksetzen">100 %</button>
               <button type="button" class="build-status-button" id="zoom-in" aria-label="Turm vergrößern">+</button>
@@ -227,6 +227,7 @@
 
   <nav class="workspace-toolbar" aria-label="Spielbereiche">
     <button type="button" id="build-open" aria-haspopup="dialog" aria-controls="build-sheet" data-icon="hammer">Bauen</button>
+    <div id="zoom-mobile"></div>
     <button type="button" id="info-open" aria-haspopup="dialog" aria-controls="info-sheet" data-icon="activity">Info<span id="info-marker" hidden> · Hinweis</span></button>
   </nav>
 
