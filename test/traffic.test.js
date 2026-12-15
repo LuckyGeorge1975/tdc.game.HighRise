@@ -4,8 +4,8 @@ import { SimulationClock } from '../game/simulation-clock.js';
 import { TrafficPresentation } from '../game/traffic-presentation.js';
 import { newGame as emptyGame, extendWidth, digBasement, moveShaft, buildFloor, buildRoom, demolishRoom, evictRoom, advanceHour, loadGame, SHAFT, WEEKDAYS, weekdayOf, isWeekend, isExpressStop } from '../game/simulation.js';
 import {
-  TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
-  queueOnFloor, venueVisits, venueMeasurement, restoreTraffic, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
+  TICKS_PER_DAY, TICKS_PER_MINUTE, createTraffic, applyStairs, stairConfig, STAIRWELL_CONFIG, syncPopulation, tick, runTicks, summary, checkInvariants, liveStats, setCars, inService,
+  queueOnFloor, venueVisits, venueMeasurement, restoreTraffic, planRoute, elapsedTrafficTicks, MAX_CATCH_UP_TICKS, TICKS_PER_HOUR,
 } from '../game/traffic.js';
 
 // Eingerichteter Beispielturm (früher der Startzustand); das neue Spiel beginnt nur mit Erdgeschoss und Lobby.
@@ -689,6 +689,30 @@ test('Die Treppe entlastet überlastete Türme und lässt sich abschalten', () =
   assert.ok(on.giveUps < off.giveUps, `${on.giveUps} >= ${off.giveUps}`);
 });
 
+test('Das Komfort-Treppenhaus senkt die Absprünge weiter und wirkt auch nach dem Laden', () => {
+  const stats = stairwell => {
+    const game = tower(12);
+    if (stairwell) game.stairwell = true;
+    const traffic = createTraffic(game, { seed: 1, cars: 1 });
+    run(traffic, 2 * TICKS_PER_DAY);
+    return { ...summary(traffic), stairs: traffic.day.stairs + (traffic.lastDay?.stairs ?? 0), config: traffic.config };
+  };
+  const base = stats(false);
+  const comfort = stats(true);
+  assert.equal(comfort.config.stairsMax, STAIRWELL_CONFIG.stairsMax);
+  assert.ok(comfort.stairs > base.stairs, `${comfort.stairs} <= ${base.stairs}`);
+  assert.ok(comfort.giveUps <= base.giveUps);
+  const game = tower(6);
+  const traffic = createTraffic(game, { seed: 2, cars: 1 });
+  game.stairwell = true;
+  applyStairs(traffic, game);
+  assert.equal(traffic.config.stairsStress, STAIRWELL_CONFIG.stairsStress);
+  delete game.stairwell;
+  applyStairs(traffic, game);
+  assert.equal(traffic.config.stairsMax, 3);
+  assert.deepEqual(stairConfig({}), {});
+});
+
 test('Alte Verkehrsstände ohne Treppenzähler laden weiter', () => {
   const game = tower(5);
   const traffic = createTraffic(game, { seed: 3, cars: 1 });
@@ -908,4 +932,45 @@ test('Verkehrsstatistik speichert die größte Warteschlange je Tag mit Etage', 
   const restored = restoreTraffic(game, JSON.parse(JSON.stringify(traffic)));
   assert.deepEqual(restored.statistics, traffic.statistics);
   assert.deepEqual(restored.statistics.history.map(entry => entry.day), [2, 3, 4, 5, 6, 7, 8]);
+});
+
+test('Zwischenaufzug: Fahrgäste nutzen ihn, Umstiege über den Hauptschacht funktionieren, Zustand bleibt konsistent und speicherbar', () => {
+  const game = tower(12, [['office', 0], ['shop', 9]]);
+  game.shafts = [{ column: 8, from: 5, to: 10 }];
+  const traffic = createTraffic(game, { seed: 4, cars: 1 });
+  assert.equal(traffic.cars.filter(car => car.shaft === 1).length, 1);
+  assert.deepEqual(traffic.cols, [game.shaft ?? 5, 8]);
+  let shuttleRides = 0;
+  let transfers = 0;
+  for (let step = 0; step < 2 * TICKS_PER_DAY; step++) {
+    tick(traffic);
+    const shuttle = traffic.cars.find(car => car.shaft === 1);
+    if (shuttle.load.length) shuttleRides++;
+    assert.ok(shuttle.floor >= 5 && shuttle.floor <= 10, `Kabine außerhalb: ${shuttle.floor}`);
+    if (step % 500 === 0) checkInvariants(traffic);
+  }
+  checkInvariants(traffic);
+  assert.ok(shuttleRides > 0, 'Der Zwischenaufzug wurde nie genutzt');
+  game.hour = Math.floor(traffic.tick / TICKS_PER_HOUR);
+  const saved = JSON.parse(JSON.stringify(traffic));
+  const restored = restoreTraffic(game, saved);
+  assert.ok(restored);
+  run(restored, 200);
+  checkInvariants(restored);
+  delete game.shafts;
+  syncPopulation(restored, game);
+  assert.equal(restored.cars.some(car => car.shaft), false);
+  run(restored, TICKS_PER_DAY);
+  checkInvariants(restored);
+});
+
+test('Routenwahl: Zwischenaufzug nur bei Vorteil, bei überfülltem Hauptschacht auch mit Umstieg', () => {
+  const t = { ranges: [{ from: 5, to: 10 }], cols: [5, 8], waiting: {} };
+  assert.equal(planRoute(t, 6, 9, 5, 5), null);                            // ohne Andrang ist der Umweg zur anderen Spalte unnötig
+  assert.equal(planRoute(t, 0, 14, 5, 5), null);                           // Lobby: der Hauptschacht allein ist kürzer
+  assert.equal(planRoute(t, 6, 14, 5, 5), null);
+  t.waiting['6'] = Array(30).fill(0);                                      // der Hauptschacht ist auf Etage 6 überfüllt
+  assert.deepEqual(planRoute(t, 6, 9, 5, 5), [{ shaft: 1, to: 9 }]);
+  assert.deepEqual(planRoute(t, 6, 14, 5, 5), [{ shaft: 1, to: 10 }, { shaft: 0, to: 14 }]);
+  assert.equal(planRoute({ cols: [5], ranges: [], waiting: {} }, 1, 9, 5, 5), null);
 });

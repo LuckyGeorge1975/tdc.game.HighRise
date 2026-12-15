@@ -9,6 +9,25 @@ export const BASEMENT_COST = 7000;
 export const SHAFT_MOVE_COST = 4000;
 export const BASEMENT_TYPES = ['shop', 'cafe', 'restaurant', 'cinema', 'club', 'parking', 'security', 'housekeeping'];
 export const shaftColumn = state => state.shaft ?? SHAFT;
+// Zusätzliche Schächte (Zwischenaufzüge): Jeder bedient die Etagen from…to in einer eigenen Spalte mit einer eigenen Kabine. Direkt über dem
+// Schacht (Etage to + 1) belegt das Aufzugshäuschen ein Feld, sofern dort noch eine Etage liegt (sonst sitzt es auf dem Dach). Zwischen
+// zwei Schächten, die sich in der Höhe überschneiden, müssen mindestens SHAFT_MIN_GAP Spalten liegen. `state.shafts`: [{ column, from, to }].
+export const MAX_EXTRA_SHAFTS = 3;
+export const SHAFT_MIN_GAP = 3;
+export const SHAFT_MIN_SPAN = 3;       // mindestens 3 bediente Etagen (to − from ≥ 2)
+export const SHAFT_BASE_COST = 8000;
+export const SHAFT_FLOOR_COST = 1000;
+export const SHAFT_UPKEEP = 4;
+export const extraShafts = state => state.shafts ?? [];
+export const shaftCost = (from, to) => SHAFT_BASE_COST + SHAFT_FLOOR_COST * (to - from + 1);
+export const shaftCapFloor = (state, shaft) => shaft.to + 1 < state.floors.length ? shaft.to + 1 : null;
+const shaftTop = (state, shaft) => shaftCapFloor(state, shaft) ?? shaft.to;
+export function isShaftCell(state, floor, column) {
+  if (column === shaftColumn(state)) return true;
+  return extraShafts(state).some(shaft => shaft.column === column && floor >= shaft.from && floor <= shaftTop(state, shaft));
+}
+export const shaftColumnsAt = (state, floor, main = shaftColumn(state)) =>
+  [main, ...extraShafts(state).filter(shaft => floor >= shaft.from && floor <= shaft.to).map(shaft => shaft.column)];
 export const leftColumn = state => -(state.west ?? 0);
 export const rightColumn = state => COLUMNS + (state.east ?? 0);
 export const bottomFloor = state => -(state.basements?.length ?? 0);
@@ -170,10 +189,81 @@ function placementProblem(state, width, floor, column) {
   if (!floorRooms(state, floor)) return 'Baue zuerst ein Stockwerk.';
   if (column < leftColumn(state) || column + width > rightColumn(state)) return 'Hier ist der Raum zu breit.';
   for (let cell = column; cell < column + width; cell++) {
-    if (cell === shaftColumn(state)) return 'Der Aufzugsschacht muss frei bleiben.';
+    if (isShaftCell(state, floor, cell)) return 'Der Aufzugsschacht muss frei bleiben.';
+    if (voidAt(state, floor, cell)) return 'Hier ist eine Aussparung in der Fassade.';
     if (roomAt(state, floor, cell)) return 'Dieser Bereich ist bereits bebaut.';
   }
+  if (!pathClear(state, floor, column, column + width - 1)) return 'Eine Aussparung versperrt den Weg zum Aufzug.';
   return '';
+}
+
+// Aussparungen: Einzelne Rasterfelder einer Etage bleiben frei (Löcher in der Fassade). Dort lässt sich nichts bauen, und man kann
+// sie nicht durchqueren. Jeder Raum braucht einen durchgehenden Weg zum Aufzugsschacht; ohne weiteren Schacht oder Treppen
+// bleiben Aussparungen deshalb auf Felder beschränkt, die keinen Raum vom Schacht abschneiden. `state.voids`: { Etage: [Spalten] }.
+export const VOID_COST = 300;
+export const VOID_MOOD_STEP = 6;     // je 6 Aussparungen +1 Zufriedenheit (Licht und Luft), höchstens +3
+export const VOID_MOOD_MAX = 3;
+export const voidAt = (state, floor, column) => Boolean(state.voids?.[floor]?.includes(column));
+export const voidCount = state => Object.values(state.voids ?? {}).reduce((sum, columns) => sum + columns.length, 0);
+// Wegstrecke (Felder) vom Schacht bis zur nächsten Kante der Spalten first…last, ohne Aussparung im Weg (sonst null).
+function spanDistance(state, floor, first, last, shaft) {
+  if (shaft >= first && shaft <= last) return 0;
+  const edge = shaft < first ? first : last;
+  const lo = Math.min(shaft, edge);
+  const hi = Math.max(shaft, edge);
+  if ((state.voids?.[floor] ?? []).some(column => column >= lo && column <= hi)) return null;
+  return hi - lo;
+}
+// Der nächste erreichbare Schacht (Hauptschacht oder Zwischenaufzug, der diese Etage bedient).
+function nearestDistance(state, floor, first, last, main) {
+  let best = null;
+  for (const shaft of shaftColumnsAt(state, floor, main)) {
+    const distance = spanDistance(state, floor, first, last, shaft);
+    if (distance !== null && (best === null || distance < best)) best = distance;
+  }
+  return best;
+}
+const pathClear = (state, floor, from, to, main = shaftColumn(state)) => nearestDistance(state, floor, from, to, main) !== null;
+export const walkDistance = (state, floor, room, main = shaftColumn(state)) =>
+  nearestDistance(state, floor, room.start, room.start + ROOM_TYPES[room.type].width - 1, main);
+const roomsReachable = (state, floor, main = shaftColumn(state)) =>
+  (floorRooms(state, floor) ?? []).every(room => walkDistance(state, floor, room, main) !== null);
+export function voidProblem(state, floor, column) {
+  if (!Number.isInteger(floor) || !Number.isInteger(column) || !floorRooms(state, floor) || floor === 0) return 'Wähle ein Feld in einer Etage.';
+  if (column < leftColumn(state) || column >= rightColumn(state)) return 'Wähle ein Feld im Turm.';
+  if (isShaftCell(state, floor, column)) return 'Hier liegt ein Aufzugsschacht.';
+  if (roomAt(state, floor, column)) return 'Hier steht ein Raum. Reiße ihn zuerst ab.';
+  if (state.cash < VOID_COST) return 'Das Baubudget reicht nicht aus.';
+  if (!voidAt(state, floor, column)) {
+    const trial = { ...state, voids: { ...state.voids, [floor]: [...(state.voids?.[floor] ?? []), column] } };
+    if (!roomsReachable(trial, floor)) return 'Das würde einen Raum vom Aufzug abschneiden.';
+  }
+  return '';
+}
+export function toggleVoid(state, floor, column) {
+  const problem = voidProblem(state, floor, column);
+  if (problem) return problem;
+  recordConstruction(state, -VOID_COST);
+  state.voids ??= {};
+  const columns = state.voids[floor] ??= [];
+  if (voidAt(state, floor, column)) {
+    columns.splice(columns.indexOf(column), 1);
+    if (!columns.length) delete state.voids[floor];
+    if (!Object.keys(state.voids).length) delete state.voids;
+    appendEvent(state, `Aussparung in ${floorName(floor)} wieder geschlossen.`);
+  } else {
+    columns.push(column);
+    columns.sort((a, b) => a - b);
+    appendEvent(state, `Aussparung in ${floorName(floor)} geschaffen.`);
+  }
+  return '';
+}
+// Verkehrswege: je Etage die Zahl der Räume, die weiteste Strecke zum Schacht (Felder) und die Zahl der Aussparungen.
+export function pathAnalysis(state) {
+  return allFloors(state).filter(([floor]) => floor !== 0).map(([floor, rooms]) => {
+    const distances = rooms.map(room => walkDistance(state, floor, room)).filter(distance => distance !== null);
+    return { floor, rooms: rooms.length, farthest: distances.length ? Math.max(...distances) : 0, voids: state.voids?.[floor]?.length ?? 0 };
+  });
 }
 
 export function buildRoom(state, type, floor, column) {
@@ -258,7 +348,54 @@ export function shaftProblem(state, column) {
   if (!Number.isInteger(column) || column < leftColumn(state) || column >= rightColumn(state)) return 'Wähle eine Spalte im Turm.';
   if (column === shaftColumn(state)) return 'Hier steht der Schacht bereits.';
   if (allFloors(state).some(([floor]) => roomAt(state, floor, column))) return 'Die Spalte muss auf allen Etagen frei sein.';
+  if (allFloors(state).some(([floor]) => voidAt(state, floor, column))) return 'In dieser Spalte liegt eine Aussparung.';
+  if (extraShafts(state).some(shaft => Math.abs(shaft.column - column) < SHAFT_MIN_GAP)) return `Zwischen zwei Schächten müssen mindestens ${SHAFT_MIN_GAP} Spalten Abstand liegen.`;
+  if (allFloors(state).some(([floor]) => !roomsReachable(state, floor, column))) return 'Dann wären Räume durch Aussparungen vom Schacht abgeschnitten.';
   if (state.cash < SHAFT_MOVE_COST) return 'Das Baubudget reicht nicht aus.';
+  return '';
+}
+
+export function extraShaftProblem(state, column, from, to) {
+  if (extraShafts(state).length >= MAX_EXTRA_SHAFTS) return `Mehr als ${MAX_EXTRA_SHAFTS} Zwischenaufzüge sind nicht möglich.`;
+  if (![column, from, to].every(Number.isInteger) || column < leftColumn(state) || column >= rightColumn(state)) return 'Wähle eine Spalte im Turm.';
+  if (from < 1 || to > state.floors.length - 1 || to - from + 1 < SHAFT_MIN_SPAN) return `Ein Zwischenaufzug bedient mindestens ${SHAFT_MIN_SPAN} Etagen über dem Erdgeschoss.`;
+  if (Math.abs(column - shaftColumn(state)) < SHAFT_MIN_GAP) return `Zum Hauptschacht müssen mindestens ${SHAFT_MIN_GAP} Spalten Abstand liegen.`;
+  const candidate = { column, from, to };
+  const span = [from, shaftTop(state, candidate)];
+  for (const other of extraShafts(state)) {
+    const overlaps = span[0] <= shaftTop(state, other) && other.from <= span[1];
+    if (other.column === column && overlaps) return 'In dieser Spalte steht schon ein Schacht.';
+    if (overlaps && Math.abs(other.column - column) < SHAFT_MIN_GAP) return `Zwischen zwei Schächten müssen mindestens ${SHAFT_MIN_GAP} Spalten Abstand liegen.`;
+  }
+  for (let floor = span[0]; floor <= span[1]; floor++) {
+    if (roomAt(state, floor, column)) return `In ${floorName(floor)} steht ein Raum im Schacht${floor > to ? ' (Aufzugshäuschen)' : ''}. Reiße ihn zuerst ab.`;
+    if (voidAt(state, floor, column)) return `In ${floorName(floor)} liegt eine Aussparung im Schacht.`;
+  }
+  if (state.cash < shaftCost(from, to)) return 'Das Baubudget reicht nicht aus.';
+  return '';
+}
+export function buildExtraShaft(state, column, from, to) {
+  const problem = extraShaftProblem(state, column, from, to);
+  if (problem) return problem;
+  recordConstruction(state, -shaftCost(from, to));
+  (state.shafts ??= []).push({ column, from, to });
+  appendEvent(state, `Zwischenaufzug gebaut: Etage ${from} bis ${to}${shaftCapFloor(state, { to }) ? ` (Aufzugshäuschen in Etage ${to + 1})` : ' (Häuschen auf dem Dach)'}.`);
+  return '';
+}
+export const extraShaftAt = (state, floor, column) =>
+  extraShafts(state).findIndex(shaft => shaft.column === column && floor >= shaft.from && floor <= shaftTop(state, shaft));
+export function removeExtraShaft(state, floor, column) {
+  const index = extraShaftAt(state, floor, column);
+  if (index < 0) return 'Hier steht kein Zwischenaufzug.';
+  const [shaft] = state.shafts.splice(index, 1);
+  const stranded = allFloors(state).some(([level]) => !roomsReachable(state, level));
+  if (stranded) {
+    state.shafts.splice(index, 0, shaft);
+    return 'Ohne diesen Schacht wären Räume vom Aufzug abgeschnitten.';
+  }
+  if (!state.shafts.length) delete state.shafts;
+  recordConstruction(state, Math.floor(shaftCost(shaft.from, shaft.to) / 2));
+  appendEvent(state, `Zwischenaufzug (Etage ${shaft.from} bis ${shaft.to}) abgebaut.`);
   return '';
 }
 
@@ -428,7 +565,7 @@ export const boulevardLevel = state => Math.max(0, Math.min(BOULEVARD_COSTS.leng
 export const boulevardFactor = state => 1 + BOULEVARD_RENT_BONUS * boulevardLevel(state);
 export const terraceNet = state => state.terrace ? TERRACE_INCOME - TERRACE_UPKEEP : 0;
 // Zielzufriedenheit: +1 je Boulevardstufe, +2 für die Dachterrasse.
-export const decorationMood = state => boulevardLevel(state) + (state.terrace ? 2 : 0);
+export const decorationMood = state => boulevardLevel(state) + (state.terrace ? 2 : 0) + Math.min(VOID_MOOD_MAX, Math.floor(voidCount(state) / VOID_MOOD_STEP));
 export function buildBoulevard(state) {
   const level = boulevardLevel(state);
   if (level >= BOULEVARD_COSTS.length) return 'Der Boulevard ist voll ausgebaut.';
@@ -446,6 +583,20 @@ export function buildTerrace(state) {
   recordConstruction(state, -TERRACE_COST);
   state.terrace = true;
   appendEvent(state, 'Dachterrasse eröffnet: Eintritt und besserer Ruf.');
+  return '';
+}
+
+// Komfort-Treppenhaus: Einmaliger Ausbau (ab 4 Etagen). Genervte Wartende nehmen die Treppe früher (ab Stress 18 statt 30), auch bis zu
+// 5 statt 3 Etagen weit und mit kürzerer Gehzeit je Etage (siehe `STAIRWELL_CONFIG` in traffic.js). Entlastet den Aufzug und verhindert Absprünge.
+export const STAIRWELL_COST = 12000;
+export const STAIRWELL_MIN_FLOORS = 4;
+export function buildStairwell(state) {
+  if (state.stairwell) return 'Das Komfort-Treppenhaus steht bereits.';
+  if (state.floors.length - 1 < STAIRWELL_MIN_FLOORS) return `Das Treppenhaus braucht mindestens ${STAIRWELL_MIN_FLOORS} Etagen.`;
+  if (state.cash < STAIRWELL_COST) return 'Das Baubudget reicht nicht aus.';
+  recordConstruction(state, -STAIRWELL_COST);
+  state.stairwell = true;
+  appendEvent(state, 'Komfort-Treppenhaus gebaut: Wartende weichen früher und weiter auf die Treppe aus.');
   return '';
 }
 
@@ -543,7 +694,7 @@ export function hourlyNet(state, reliability = 1, venueFill) {
     upkeep += room.upkeep;
   }
   return Math.round(rent * reliability * (0.55 + state.satisfaction / 200)) -
-    ((state.floors.length - bottomFloor(state)) * 3 + state.lift * 4 + state.express * 6 + upkeep + insurancePremium(state)) + terraceNet(state);
+    ((state.floors.length - bottomFloor(state)) * 3 + state.lift * 4 + state.express * 6 + extraShafts(state).length * SHAFT_UPKEEP + upkeep + insurancePremium(state)) + terraceNet(state);
 }
 
 // Verkauft Eigentumswohnungen, die lange genug fertig sind, solange der Turm einen guten Ruf hat.
@@ -667,6 +818,33 @@ export function importGame(raw) {
   return loadGame(raw.trim(), () => null);
 }
 
+function validShafts(saved) {
+  const shafts = saved.shafts;
+  if (!Array.isArray(shafts) || !shafts.length || shafts.length > MAX_EXTRA_SHAFTS) return false;
+  const kept = [];
+  for (const shaft of shafts) {
+    if (!shaft || typeof shaft !== 'object') return false;
+    const { column, from, to } = shaft;
+    const trial = { ...saved, shafts: kept, cash: Infinity, voids: undefined };
+    if (extraShaftProblem(trial, column, from, to)) return false;
+    kept.push({ column, from, to });
+  }
+  saved.shafts = kept;
+  return true;
+}
+
+function validVoids(saved) {
+  const voids = saved.voids;
+  if (!voids || typeof voids !== 'object' || Array.isArray(voids)) return false;
+  return Object.entries(voids).every(([key, columns]) => {
+    const floor = Number(key);
+    if (!/^-?\d+$/.test(key) || floor === 0 || !floorRooms(saved, floor) || !Array.isArray(columns) || !columns.length) return false;
+    return columns.every((column, index) => Number.isInteger(column) && column >= leftColumn(saved) && column < rightColumn(saved) &&
+      !isShaftCell(saved, floor, column) && !roomAt(saved, floor, column) && (index === 0 || column > columns[index - 1])) &&
+      roomsReachable(saved, floor);
+  });
+}
+
 export function loadGame(raw, fallback = newGame) {
   try {
     const saved = JSON.parse(raw);
@@ -708,6 +886,9 @@ export function loadGame(raw, fallback = newGame) {
     if (!(Number.isSafeInteger(saved.loan) && saved.loan >= 0 && saved.loan <= LOAN_AMOUNT * (1 + LOAN_FEE))) delete saved.loan;
     if (!Number.isSafeInteger(saved.taxBase)) delete saved.taxBase;
     if (!(Number.isInteger(saved.boulevard) && saved.boulevard >= 1 && saved.boulevard <= BOULEVARD_COSTS.length)) delete saved.boulevard;
+    if (saved.shafts !== undefined && !validShafts(saved)) delete saved.shafts;
+    if (saved.voids !== undefined && !validVoids(saved)) delete saved.voids;
+    if (saved.stairwell !== true) delete saved.stairwell;
     if (saved.terrace !== true) delete saved.terrace;
     if (typeof saved.insured !== 'boolean') delete saved.insured;
     if (!RENT_POLICIES[saved.rentPolicy]) delete saved.rentPolicy;

@@ -1,4 +1,4 @@
-import { ROOM_TYPES, allFloors, roomCenter, NOISE_FACTOR } from './simulation.js';
+import { ROOM_TYPES, allFloors, roomCenter, walkDistance, NOISE_FACTOR } from './simulation.js';
 import { venueMeasurement } from './traffic.js';
 import { roomReturns } from './room-statistics.js';
 
@@ -17,6 +17,9 @@ export const HEATMAP_LEGENDS = {
   visits: [
     ['missing', 'Keine Messdaten'], ['zero', '0 Besuche'], ['low', 'unter 50 %'], ['mid', 'ab 50 %'], ['high', 'ab 100 %'],
   ],
+  paths: [
+    ['high', 'bis 3 Felder'], ['mid', '4 bis 7 Felder'], ['low', 'über 7 Felder'], ['loss', 'Weg abgeschnitten'],
+  ],
   presence: [
     ['missing', 'Ohne Belegungsmessung'], ['zero', 'Leer'], ['low', 'unter 50 %'], ['mid', 'ab 50 %'], ['high', 'ab 100 %'],
   ],
@@ -25,6 +28,7 @@ export const HEATMAP_NOTES = {
   income: 'Laufender Beitrag in €/h nach Raumunterhalt. Sternebonus, gemeinsame Turmkosten und Einmalzahlungen fließen in den Kontostand ein.',
   'income-per-cell': 'Laufender Beitrag in €/h je Baufeld nach Raumunterhalt. Gemeinsame Turmkosten und Einmalzahlungen sind nicht enthalten.',
   visits: 'Ankünfte ohne eigenes Personal, im Verhältnis zum Tagesrichtwert. Heute zählt ab Mitternacht.',
+  paths: 'Gehweg vom Aufzugsschacht bis zur nächsten Raumkante auf derselben Etage. Aussparungen in der Fassade sind Hindernisse; ein abgeschnittener Raum bräuchte einen weiteren Zugang.',
   presence: 'Personen jetzt vor Ort, im Verhältnis zur Raumkapazität.',
 };
 
@@ -47,6 +51,15 @@ export function heatmapValues(mode, period, state, traffic) {
         detail: `${byCell ? `${signedMoney(net)} für den Raum` : `${signedMoney(perCell)} je Baufeld`}${estimated ? ' · Nachfrage geschätzt' : ''}${noisy ? ` · Nachtclub-Lärm −${Math.round((1 - NOISE_FACTOR) * 100)} %` : ''}`,
       }];
     }));
+  }
+
+  if (mode === 'paths') {
+    return new Map(allFloors(state).filter(([floor]) => floor !== 0).flatMap(([floor, rooms]) => rooms.map(room => {
+      const distance = walkDistance(state, floor, room);
+      const detail = 'Gehweg zum Aufzug auf dieser Etage';
+      return [heatmapRoomKey(floor, room), distance === null ? { level: 'loss', value: 'Kein Weg', detail } :
+        { level: distance <= 3 ? 'high' : distance <= 7 ? 'mid' : 'low', value: `${distance} Felder`, badge: String(distance), detail }];
+    })));
   }
 
   const present = new Map();
