@@ -124,13 +124,7 @@
               <button type="button" class="build-status-button" id="clear-tool" hidden>Abwählen</button>
               <button type="button" class="build-status-button" id="undo-demolition" hidden>Abriss rückgängig</button>
             </div>
-            <div class="build-feedback-row">
-              <span id="message" role="status"></span>
-              <div id="placement-actions" role="group" aria-label="Platzierung" hidden>
-                <button type="button" id="placement-confirm" aria-label="Platzierung bestätigen">✓</button>
-                <button type="button" id="placement-cancel" aria-label="Platzierung abbrechen">✕</button>
-              </div>
-            </div>
+            <span id="message" role="status"></span>
             <span id="lift-service" aria-live="polite" hidden></span>
           </div>
           <div id="tower-nav" role="group" aria-label="Turm-Navigation" hidden>
@@ -140,6 +134,10 @@
           </div>
           <div id="viewport" class="viewport" role="region" aria-label="Baufläche" tabindex="0">
             <div class="scene">
+              <div id="placement-overlay" hidden>
+                <div id="placement-ghost" aria-hidden="true" hidden></div>
+                <button type="button" id="placement-confirm" aria-label="Platzierung bestätigen">✓</button>
+              </div>
               <div class="tower-stage">
                 <div class="skyline" aria-hidden="true"></div>
                 <div class="street" aria-hidden="true"></div>

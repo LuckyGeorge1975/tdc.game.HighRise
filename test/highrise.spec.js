@@ -300,8 +300,7 @@ test.describe('Bauen per Touch im schmalen Fenster', () => {
     await confirmPlacement(page).tap();
     await expect(feedback).toContainText('Büro in Etage 2 eröffnet');
     await expect(page.locator('#population')).toHaveText('29 Pers.');
-    await page.getByRole('button', { name: 'Abwählen', exact: true }).tap();
-    await expect(page.locator('#current-tool')).toHaveText('Kein Bauwerkzeug');
+    await expect(page.getByRole('button', { name: 'Abwählen', exact: true })).toBeHidden();
   });
 
   test('Dach, Erdgeschoss und Sky-Lobby sind im hohen Turm ohne Scrollsuche erreichbar', async ({ page }) => {
@@ -935,32 +934,58 @@ test('Mobiler Leerstart hält Turm und Aktionen ohne Seitenscrollen erreichbar',
     await expect(sheet.getByRole('button', { name: /^Hotel / })).toBeHidden();
     await sheet.getByRole('button', { name: /^Büro / }).tap();
     const first = page.getByRole('button', { name: 'Etage 1, Feld 1, freies Feld' });
-    const second = page.getByRole('button', { name: 'Etage 1, Feld 2, freies Feld' });
     const cash = page.locator('#cash');
     const balance = await cash.textContent();
+    const beforePlacement = await viewport.boundingBox();
     await first.tap();
     await expect(first).toHaveClass(/preview/);
+    await expect(page.locator('#placement-ghost')).toHaveText('Büro');
     await expect(confirmPlacement(page)).toBeInViewport();
+    expect(await viewport.boundingBox()).toEqual(beforePlacement);
     await expect(cash).toHaveText(balance);
-    await page.getByRole('button', { name: 'Platzierung abbrechen' }).tap();
+    await page.getByRole('heading', { name: 'Turmansicht' }).tap();
     await expect(first).not.toHaveClass(/preview/);
     await expect(confirmPlacement(page)).toBeHidden();
+    expect(await viewport.boundingBox()).toEqual(beforePlacement);
     await expect(cash).toHaveText(balance);
-    await second.tap();
+
+    const otherSide = page.getByRole('button', { name: 'Etage 1, Feld 8, freies Feld' });
     await first.tap();
-    await expect(page.locator('#message')).toHaveText('Etage 1 · Feld 1');
+    await otherSide.tap();
+    await expect(first).not.toHaveClass(/preview/);
+    await expect(otherSide).toHaveClass(/preview/);
+    const session = await page.context().newCDPSession(page);
+    await first.tap();
+    const third = page.getByRole('button', { name: 'Etage 1, Feld 3, freies Feld' });
+    const start = await first.boundingBox();
+    const end = await third.boundingBox();
+    const drag = (type, target) => session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: target ? [{ x: target.x + target.width / 2, y: target.y + target.height / 2 }] : [],
+    });
+    await drag('touchStart', start);
+    await drag('touchMove', await page.locator('#tower-level-1 .cell[data-column="5"]').boundingBox());
+    await expect(confirmPlacement(page)).toBeHidden();
+    await expect(cash).toHaveText(balance);
+    await drag('touchMove', end);
+    await drag('touchEnd');
+    await expect(page.locator('#message')).toHaveText('Etage 1 · Feld 3');
+    await expect(first).not.toHaveClass(/preview/);
+    await expect(third).toHaveClass(/preview/);
+    await expect(confirmPlacement(page)).toBeInViewport();
+    expect(await viewport.boundingBox()).toEqual(beforePlacement);
+
     const zoomIn = page.getByRole('button', { name: 'Turm vergrößern' });
     const zoomLevel = page.getByRole('button', { name: /Turmzoom zurücksetzen/ });
     const width = (await first.boundingBox()).width;
     await zoomIn.tap();
     await expect(zoomLevel).toHaveText('125 %');
     expect((await first.boundingBox()).width).toBeGreaterThan(width * 1.2);
-    await expect(first).toHaveClass(/preview/);
+    await expect(third).toHaveClass(/preview/);
 
     const bounds = await viewport.boundingBox();
     const midX = Math.floor(bounds.x + bounds.width / 2);
     const midY = Math.floor(bounds.y + bounds.height / 2);
-    const session = await page.context().newCDPSession(page);
     const touch = (type, offset = 0) => session.send('Input.dispatchTouchEvent', {
       type,
       touchPoints: type === 'touchEnd' ? [] : [
@@ -971,7 +996,7 @@ test('Mobiler Leerstart hält Turm und Aktionen ohne Seitenscrollen erreichbar',
     await touch('touchMove', 56);
     await touch('touchEnd');
     await expect(zoomLevel).toHaveText('175 %');
-    await expect(first).toHaveClass(/preview/);
+    await expect(third).toHaveClass(/preview/);
     await expect(cash).toHaveText(balance);
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(915);
     await page.screenshot({ path: 'test-results/mobile-zoom.png', scale: 'css' });
@@ -980,7 +1005,8 @@ test('Mobiler Leerstart hält Turm und Aktionen ohne Seitenscrollen erreichbar',
     await confirmPlacement(page).tap();
     await expect(cash).not.toHaveText(balance);
     await expect(confirmPlacement(page)).toBeHidden();
-    await page.getByRole('button', { name: 'Etage 1, Feld 1, Büro' }).tap();
+    expect(await viewport.boundingBox()).toEqual(beforePlacement);
+    await page.getByRole('button', { name: 'Etage 1, Feld 3, Büro' }).tap();
     await expect(page.getByRole('dialog', { name: 'Büro · Etage 1' })).toBeVisible();
     await page.getByRole('button', { name: 'Raumdetails schließen' }).tap();
 

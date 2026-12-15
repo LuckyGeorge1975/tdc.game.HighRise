@@ -1,5 +1,6 @@
 import { initMobileWorkspace } from './mobile-workspace.js';
 import { initTowerZoom } from './tower-zoom.js';
+import { initPlacementOverlay } from './placement-overlay.js';
 import { initGoalDialog } from './goal-dialog.js';
 import { initStatistics } from './statistics-ui.js';
 import { compareRooms } from './room-statistics.js';
@@ -224,6 +225,7 @@ function saveTrafficProgress() {
 
 function announce(message, error = false) {
   const status = byId('message');
+  delete status.dataset.placement;
   status.textContent = message;
   status.classList.toggle('error', error);
   if (buildSheet.open) {
@@ -960,34 +962,65 @@ function updateRoomDetails() {
 
 roomSheet.addEventListener('close', () => getCell(focusCell.floor, focusCell.column)?.focus({ preventScroll: true }));
 
-const placementActions = byId('placement-actions');
-const placementConfirm = byId('placement-confirm');
+const placementOverlay = initPlacementOverlay(viewport, {
+  move: cell => stagePlacement(cell, { dragging: true }),
+  cancel: cancelPlacement,
+  confirm: confirmPlacement,
+});
+
 function clearPlacement() {
   placement = null;
-  placementActions.hidden = true;
+  placementOverlay.clear();
+  if (byId('message').hasAttribute('data-placement')) announce('');
   clearPreview();
 }
 
 function cancelPlacement() {
   const { floor, column } = placement;
+  const restoreFocus = document.activeElement === byId('placement-confirm');
   if (selected === 'elevator') {
     selectTool(selected);
   } else {
     clearPlacement();
-    announce('Platzierung abgebrochen.');
+    announce('');
   }
-  getCell(floor, column)?.focus({ preventScroll: true });
+  if (restoreFocus) getCell(floor, column)?.focus({ preventScroll: true });
 }
 
-byId('placement-cancel').addEventListener('click', cancelPlacement);
-placementConfirm.addEventListener('click', () => {
+function confirmPlacement() {
   const { floor, column } = placement;
-  // Für die Raumdetails und den Fokus zählt das bestätigte Feld.
   setFocus(floor, column, { focus: false });
   clearPlacement();
   applyGridAction(floor, column);
   getCell(floor, column)?.focus({ preventScroll: true });
-});
+}
+
+function stagePlacement(cell, { dragging = false, focus = false } = {}) {
+  const floor = Number(cell.dataset.floor);
+  const column = Number(cell.dataset.column);
+  const problem = selected === 'shaft' ? shaftProblem(state, column) :
+    selected === 'void' ? voidProblem(state, floor, column) :
+    selected === 'elevator' ? shaftPlacementProblem(floor, column) :
+    selected === 'demolish' ? (!roomAt(state, floor, column) && extraShaftAt(state, floor, column) < 0 && 'Wähle einen bestehenden Raum für den Abriss.') :
+    roomProblem(state, selected, floor, column);
+  showPreview(cell);
+  if (problem && !dragging) {
+    announce(problem, true);
+    return;
+  }
+  placement = { floor, column };
+  const info = ROOM_TYPES[selected];
+  const last = info ? Math.min(column + info.width - 1, rightColumn(state) - 1) : column;
+  const room = info ? { name: info.name, art: graphics.roomArt(selected) } : null;
+  const field = `Feld ${column - leftColumn(state) + 1}`;
+  const location = selected === 'shaft' ? `Spalte ${column - leftColumn(state) + 1}` :
+    selected === 'elevator' ? `${floorLabel(shaftDraft.floor)} bis ${floorLabel(floor)} · ${field}` :
+    `${floorLabel(floor)} · ${field}`;
+  announce(problem || location, Boolean(problem));
+  if (!problem) byId('message').setAttribute('data-placement', '');
+  placementOverlay.show(cell, getCell(floor, last), room, Boolean(problem), focus);
+}
+
 workspace.compact.addEventListener('change', () => {
   if (placement) cancelPlacement();
 });
@@ -1014,7 +1047,7 @@ grid.addEventListener('keydown', event => {
 grid.addEventListener('click', event => {
   const cell = event.target.closest('.cell');
   if (!cell) return;
-  setFocus(Number(cell.dataset.floor), Number(cell.dataset.column));
+  setFocus(Number(cell.dataset.floor), Number(cell.dataset.column), { focus: !workspace.compact.matches });
   const { floor, column } = focusCell;
   if (workspace.compact.matches) {
     clearPlacement();
@@ -1023,24 +1056,7 @@ grid.addEventListener('click', event => {
       (selected === 'shaft' || selected === 'void' || selected === 'demolish' ||
         (selected === 'elevator' ? shaftDraft : !room));
     if (placesOnGrid) {
-      const problem = selected === 'shaft' ? shaftProblem(state, column) :
-        selected === 'void' ? voidProblem(state, floor, column) :
-        selected === 'elevator' ? shaftPlacementProblem(floor, column) :
-        selected === 'demolish' ? (!room && extraShaftAt(state, floor, column) < 0 && 'Wähle einen bestehenden Raum für den Abriss.') :
-        roomProblem(state, selected, floor, column);
-      showPreview(cell);
-      if (problem) {
-        announce(problem, true);
-        return;
-      }
-      placement = { floor, column };
-      placementActions.hidden = false;
-      const field = `Feld ${column - leftColumn(state) + 1}`;
-      const location = selected === 'shaft' ? `Spalte ${column - leftColumn(state) + 1}` :
-        selected === 'elevator' ? `${floorLabel(shaftDraft.floor)} bis ${floorLabel(floor)} · ${field}` :
-        `${floorLabel(floor)} · ${field}`;
-      announce(location);
-      if (event.detail === 0) placementConfirm.focus({ preventScroll: true });
+      stagePlacement(cell, { focus: event.detail === 0 });
       return;
     }
   }

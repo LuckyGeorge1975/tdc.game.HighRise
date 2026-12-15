@@ -39,6 +39,7 @@ export function initTowerZoom(viewport, grid, updateTowerNav) {
     const bounds = grid.getBoundingClientRect();
     viewport.scrollLeft += bounds.left + fixedPoint.x * scale - point.x;
     viewport.scrollTop += bounds.top + fixedPoint.y * scale - point.y;
+    viewport.dispatchEvent(new Event('towerzoom'));
   }
 
   out.addEventListener('click', () => zoom(levels.findLast(level => level < scale), center()));

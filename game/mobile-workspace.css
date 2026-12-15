@@ -25,6 +25,7 @@
   }
   .game-workspace .layout { align-items: stretch; }
   .game-workspace .blueprint {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -39,7 +40,18 @@
   .game-workspace .blueprint-footer { display: none; }
   .game-workspace .tower-zoom { margin: 0; }
   .game-workspace .blueprint-head { min-height: 44px; padding-block: 4px; }
-  .game-workspace .build-status { padding-block: 4px; }
+  .game-workspace .build-status {
+    position: absolute; z-index: 10; inset: auto 8px 8px; padding: 0; gap: 4px;
+    background: transparent; border: 0; pointer-events: none;
+  }
+  .game-workspace .build-status > span:not(:empty) {
+    justify-self: start; max-width: 100%; padding: 4px 8px; border-radius: 6px; background: #161f2aee;
+  }
+  .game-workspace .build-status > span:empty,
+  .game-workspace .build-selection:not(:has(#undo-demolition:not([hidden]))),
+  .game-workspace #current-tool, .game-workspace #clear-tool { display: none; }
+  .game-workspace #undo-demolition { pointer-events: auto; }
+  .game-workspace #message[data-placement] { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .game-workspace .build-status .build-status-button { min-height: 32px; }
   .game-workspace #tower-nav button, .game-workspace #tower-nav select { min-height: 40px; }
   .game-workspace .roof-build { min-height: 38px; }
@@ -182,8 +194,6 @@
 #heatmap-key summary { display: none; }
 
 @media (max-width: 720px) {
-  .game-workspace .build-selection:not(:has(button:not([hidden]))) { display: none; }
-  .game-workspace .build-status { gap: 3px 8px; }
   #heatmap-key { flex: 1 1 auto; }
   #heatmap-key[open] { flex-basis: 100%; }
   #heatmap-key summary {
