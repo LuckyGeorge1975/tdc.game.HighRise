@@ -94,6 +94,7 @@
               <option value="visits">Besuche</option>
               <option value="presence">Anwesenheit</option>
               <option value="paths">Wege</option>
+              <option value="elevators">Aufzüge</option>
             </select>
           </header>
           <div class="heatmap-bar" id="heatmap-bar" hidden>
@@ -102,6 +103,15 @@
               <option value="yesterday">Gestern</option>
               <option value="today">Heute</option>
             </select>
+            <div id="elevator-map-controls" hidden>
+              <select id="elevator-map-transfer" aria-label="Umstieg wählen"></select>
+              <span id="elevator-map-empty" hidden>Keine Umstiege</span>
+            </div>
+            <details id="elevator-map-key" hidden>
+              <summary>Halte je Schacht</summary>
+              <ul id="elevator-map-legend"></ul>
+              <p>Reguläre Halte sind beschriftet. Eine gestrichelte Linie verbindet Schächte, zwischen denen du auf dieser Etage umsteigen kannst.</p>
+            </details>
             <details id="heatmap-key" open>
               <summary>Legende</summary>
               <ul id="heatmap-legend" aria-label="Legende" hidden></ul>

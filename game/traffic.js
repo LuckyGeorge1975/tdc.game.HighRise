@@ -6,7 +6,7 @@
 // Traffic-State liegt, damit gleiche Seeds gleiche Tage ergeben.
 //
 // Zeit: 1 Tick = 10 Spielsekunden, 1 Tag = 8640 Ticks.
-import { SHAFT, extraShafts, ROOM_TYPES, allFloors, leftColumn, rightColumn, bottomFloor, mainShaftTop, shaftColumn, roomCenter, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
+import { SHAFT, extraShafts, ROOM_TYPES, allFloors, leftColumn, rightColumn, bottomFloor, mainShaftTop, shaftColumn, shaftTransferOpen, roomCenter, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
 import { captureQueuePeak, closeTrafficDay, newTrafficStats, restoreTrafficStats } from './statistics.js';
 
 export const TICKS_PER_MINUTE = 6;
@@ -104,6 +104,7 @@ function syncShaftCars(t, game) {
   t.cols = [shaftColumn(game), ...shafts.map(shaft => shaft.column)];
   t.ranges = shafts.map(shaft => ({ from: shaft.from, to: shaft.to }));
   t.mainRange = { from: bottomFloor(game), to: mainShaftTop(game) };
+  t.voids = game.voids ?? {};
   for (const car of [...t.cars]) {
     if (!car.shaft || car.shaft <= shafts.length) continue;
     for (const id of car.load) {
@@ -438,6 +439,7 @@ export function planRoute(t, a, b, x0, x1) {
   const expand = (column, floor, cost, from) => {
     spans.forEach((span, shaft) => {
       if (floor < span.from || floor > span.to || (from && from.shaft === shaft)) return;
+      if (!shaftTransferOpen(t, floor, column, t.cols[shaft])) return;
       const base = cost + walk(column, t.cols[shaft]) + RIDE_COST + crowd(shaft, floor) + 1e-3;   // jeder Umstieg kostet etwas mehr: gleiche Wege bevorzugen weniger Fahrten
       for (let to = Math.max(span.from, lowest); to <= Math.min(span.to, highest); to++) {
         if (to === floor) continue;
@@ -462,7 +464,7 @@ export function planRoute(t, a, b, x0, x1) {
   let best = null;
   for (const [key, d] of dist) {
     const [shaft, floor] = key.split(':').map(Number);
-    if (floor !== b) continue;
+    if (floor !== b || !shaftTransferOpen(t, floor, t.cols[shaft], x1)) continue;
     const total = d + walk(t.cols[shaft], x1);
     if (!best || total < best.total - 1e-9) best = { key, total };
   }
