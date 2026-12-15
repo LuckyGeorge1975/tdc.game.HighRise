@@ -6,7 +6,7 @@
 // Traffic-State liegt, damit gleiche Seeds gleiche Tage ergeben.
 //
 // Zeit: 1 Tick = 10 Spielsekunden, 1 Tag = 8640 Ticks.
-import { SHAFT, ROOM_TYPES, allFloors, leftColumn, rightColumn, bottomFloor, shaftColumn, roomCenter, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
+import { SHAFT, extraShafts, ROOM_TYPES, allFloors, leftColumn, rightColumn, bottomFloor, shaftColumn, roomCenter, EXPRESS_EVERY, isExpressStop, isWeekend, population, roomAt } from './simulation.js';
 import { captureQueuePeak, closeTrafficDay, newTrafficStats, restoreTrafficStats } from './statistics.js';
 
 export const TICKS_PER_MINUTE = 6;
@@ -55,6 +55,13 @@ function random(t) {
 }
 const between = (t, from, to) => from + Math.floor(random(t) * (to - from + 1));
 const walkTicks = (t, distance) => Math.ceil(Math.abs(distance) / t.config.cellsPerTick);
+// Warteschlangen: Der Hauptschacht (0) nutzt die Etagennummer als Schlüssel, Zwischenaufzüge „k@Etage“.
+const wkey = (shaft, floor) => shaft ? `${shaft}@${floor}` : String(floor);
+const parseKey = key => key.includes('@') ? key.split('@').map(Number) : [0, Number(key)];
+const queueAt = (t, shaft, floor) => t.waiting[wkey(shaft, floor)] ?? [];
+const WALK_COST = 0.4;        // Routenwahl: Kosten je Spalte zu Fuß
+const CROWD_COST = 1.2;       // Routenwahl: Zuschlag je Wartendem an der Tür
+const RIDE_COST = 8;          // Routenwahl: Wartezeit je Fahrt (in Etagen-Äquivalenten)
 const dayTick = t => t.tick % TICKS_PER_DAY;
 const freshDay = () => ({ boardings: 0, waitSum: 0, waitMax: 0, queueMax: 0, stressMax: 0, tried: 0, giveUps: 0, stairs: 0, visits: {} });
 
@@ -82,13 +89,49 @@ export function createTraffic(game, options = {}) {
 
 // Kabinen kommen nur hinzu (Ausbau des Aufzugs), sie fahren im selben Schacht.
 export function setCars(t, count, express = 0) {
-  const locals = () => t.cars.filter(car => !car.express).length;
+  const locals = () => t.cars.filter(car => !car.express && !car.shaft).length;
   while (locals() < count) t.cars.push({ floor: 0, dir: 0, load: [], phase: 'idle', timer: 0, step: 1 });
   while (t.cars.filter(car => car.express).length < express) {
     t.cars.push({ floor: 0, dir: 0, load: [], phase: 'idle', timer: 0, step: 1, express: true });
   }
   t.config.cars = locals();
-  t.config.express = t.cars.length - locals();
+  t.config.express = t.cars.filter(car => car.express).length;
+}
+
+// Jeder Zwischenaufzug hat genau eine Kabine (car.shaft = 1, 2, …). Fällt ein Schacht weg, steigen seine Fahrgäste aus und laufen weiter.
+function syncShaftCars(t, game) {
+  const shafts = extraShafts(game);
+  t.cols = [shaftColumn(game), ...shafts.map(shaft => shaft.column)];
+  t.ranges = shafts.map(shaft => ({ from: shaft.from, to: shaft.to }));
+  for (const car of [...t.cars]) {
+    if (!car.shaft || car.shaft <= shafts.length) continue;
+    for (const id of car.load) {
+      const p = byId(t, id);
+      if (!p) continue;
+      p.floor = car.floor;
+      p.x = t.shaft;
+      p.state = 'walking';
+      p.stage = 'final';
+      p.ride = p.rest = null;
+      p.via = null;
+      p.timer = walkTicks(t, t.shaft - p.leg.x);
+    }
+    t.cars.splice(t.cars.indexOf(car), 1);
+  }
+  for (const key of Object.keys(t.waiting)) {
+    const [shaft] = parseKey(key);
+    if (shaft <= shafts.length) continue;
+    for (const id of t.waiting[key]) {
+      const p = byId(t, id);
+      if (p) Object.assign(p, { state: 'walking', stage: 'final', ride: null, rest: null, via: null, x: t.shaft, timer: walkTicks(t, t.shaft - p.leg.x) });
+    }
+    delete t.waiting[key];
+  }
+  shafts.forEach((shaft, index) => {
+    if (!t.cars.some(car => car.shaft === index + 1)) {
+      t.cars.push({ floor: shaft.from, dir: 0, load: [], phase: 'idle', timer: 0, step: 1, shaft: index + 1 });
+    }
+  });
 }
 
 
@@ -105,8 +148,9 @@ export function restoreTraffic(game, saved) {
       Math.floor(saved.tick / TICKS_PER_HOUR) !== game.hour ||
       !isIntegerBetween(saved.rng, 0, 0xffffffff) || !isIntegerBetween(saved.nextId, 1, Number.MAX_SAFE_INTEGER) ||
       !Array.isArray(saved.persons) || saved.persons.length !== population(game) ||
-      !Array.isArray(saved.cars) || saved.cars.length !== game.lift + (game.express ?? 0) ||
+      !Array.isArray(saved.cars) || saved.cars.length !== game.lift + (game.express ?? 0) + extraShafts(game).length ||
       saved.cars.filter(car => car?.express).length !== (game.express ?? 0) ||
+      saved.cars.filter(car => car?.shaft).length !== extraShafts(game).length ||
       !saved.waiting || typeof saved.waiting !== 'object' || Array.isArray(saved.waiting) ||
       !isVisits(saved.visitAvg) || !isVisits(saved.visitStarted) || !isDay(saved.day) || (saved.lastDay !== null && !isDay(saved.lastDay))) return null;
 
@@ -138,18 +182,23 @@ export function restoreTraffic(game, saved) {
     const inTransit = ['walking', 'waiting', 'riding'].includes(person.state);
     if (inTransit ? !validLeg(person.leg) : person.leg !== null) return null;
     if (person.via !== undefined && person.via !== null && (!inTransit || !validFloor(person.via))) return null;
+    for (const hop of [person.ride, person.rest]) {
+      if (hop !== undefined && hop !== null && (!inTransit || !isIntegerBetween(hop.shaft, 0, extraShafts(game).length) || !validFloor(hop.to))) return null;
+    }
     if (person.state === 'walking' && !['toShaft', 'final'].includes(person.stage)) return null;
     ids.add(person.id);
     slots.add(slot);
   }
 
-  for (const [floor, queue] of Object.entries(saved.waiting)) {
-    if (!validFloor(Number(floor)) || String(Number(floor)) !== floor || !Array.isArray(queue)) return null;
+  for (const [key, queue] of Object.entries(saved.waiting)) {
+    const [shaft, floor] = parseKey(key);
+    if (!validFloor(floor) || wkey(shaft, floor) !== key || shaft > extraShafts(game).length || !Array.isArray(queue)) return null;
   }
   for (const car of saved.cars) {
     if (!car || !validFloor(car.floor) || ![-1, 0, 1].includes(car.dir) ||
         !['idle', 'doors', 'moving'].includes(car.phase) ||
         (car.step !== undefined && !isIntegerBetween(car.step, 1, EXPRESS_EVERY)) ||
+        (car.shaft !== undefined && !isIntegerBetween(car.shaft, 1, extraShafts(game).length)) ||
         (car.express !== undefined && car.express !== true) ||
         (car.phase === 'moving' && (!car.dir || !validFloor(car.floor + car.dir * (car.step ?? 1)))) ||
         !isIntegerBetween(car.timer, 0, Math.max(DEFAULTS.moveTicks, DEFAULTS.doorTicks)) ||
@@ -180,6 +229,7 @@ export function syncPopulation(t, game, place = false) {
   const previousShaft = t.shaft ?? SHAFT;
   t.shaft = shaftColumn(game);
   t.left = leftColumn(game);
+  syncShaftCars(t, game);
   if (t.shaft !== previousShaft) {
     for (const p of t.persons) {
       if (p.state === 'waiting' || p.state === 'riding') p.x = t.shaft;
@@ -236,7 +286,7 @@ function createPerson(t, room, slot, place) {
   const p = {
     id: t.nextId++, kind: room.type, slot, roomFloor: room.floor, roomStart: room.start, homeX,
     state: resident ? 'idle' : 'away', floor: resident ? room.floor : 0, x: resident ? homeX : ENTRANCE_X,
-    plan: [], planIdx: 0, leg: null, via: null, stage: '', timer: 0, stress: 0, peak: 0, lastPeak: 0, waitFrom: 0,
+    plan: [], planIdx: 0, leg: null, via: null, ride: null, rest: null, stage: '', timer: 0, stress: 0, peak: 0, lastPeak: 0, waitFrom: 0,
   };
   p.plan = buildPlan(t, p);
   const now = dayTick(t);
@@ -369,32 +419,68 @@ function routeVia(t, from, to) {
   return Math.floor(outer / EXPRESS_EVERY) * EXPRESS_EVERY;
 }
 
+// Routenwahl mit Zwischenaufzügen: Hauptschacht allein, ein Zwischenaufzug direkt, Hauptschacht + Zwischenaufzug oder umgekehrt.
+// Liefert die Fahrten ([{ shaft, to }, …]) oder null, wenn der Hauptschacht allein am günstigsten ist (oder es keine Zwischenaufzüge gibt).
+export function planRoute(t, a, b, x0, x1) {
+  if (!t.ranges?.length) return null;
+  const main = t.cols[0];
+  const walk = (from, to) => Math.abs(from - to) * WALK_COST;
+  // Wartende vor der Tür verlängern die Fahrt: Wer auf der Etage schon viele warten sieht, weicht eher auf den anderen Schacht aus.
+  const crowd = (shaft, floor) => queueAt(t, shaft, floor).length * CROWD_COST;
+  let best = { cost: walk(x0, main) + RIDE_COST + crowd(0, a) + Math.abs(a - b) + walk(main, x1), rides: null };
+  const clamp = (floor, range) => Math.max(range.from, Math.min(range.to, floor));
+  const consider = (cost, rides) => { if (cost < best.cost - 1e-9) best = { cost, rides }; };
+  t.ranges.forEach((range, index) => {
+    const k = index + 1;
+    const column = t.cols[k];
+    const inside = floor => floor >= range.from && floor <= range.to;
+    if (inside(a) && inside(b)) consider(walk(x0, column) + RIDE_COST + crowd(k, a) + Math.abs(a - b) + walk(column, x1), [{ shaft: k, to: b }]);
+    if (inside(b) && !inside(a)) {
+      const f = clamp(a, range);
+      consider(walk(x0, main) + RIDE_COST + crowd(0, a) + Math.abs(a - f) + walk(main, column) + RIDE_COST + crowd(k, f) + Math.abs(f - b) + walk(column, x1),
+        [{ shaft: 0, to: f }, { shaft: k, to: b }]);
+    }
+    if (inside(a) && !inside(b)) {
+      const g = clamp(b, range);
+      consider(walk(x0, column) + RIDE_COST + crowd(k, a) + Math.abs(a - g) + walk(column, main) + RIDE_COST + crowd(0, g) + Math.abs(g - b) + walk(main, x1),
+        [{ shaft: k, to: g }, { shaft: 0, to: b }]);
+    }
+  });
+  return best.rides;
+}
+
 function startTrip(t, p, leg) {
   p.leg = leg;
-  p.via = p.floor === leg.floor ? null : routeVia(t, p.floor, leg.floor);
+  p.ride = p.rest = null;
   p.state = 'walking';
   if (p.floor === 0 && leg.floor !== 0) t.day.tried++;
   if (p.floor === leg.floor) {
+    p.via = null;
     p.stage = 'final';
     p.timer = walkTicks(t, p.x - leg.x);
-  } else {
-    p.stage = 'toShaft';
-    p.timer = walkTicks(t, p.x - t.shaft);
+    return;
   }
+  const route = planRoute(t, p.floor, leg.floor, p.x, leg.x);
+  p.via = route ? null : routeVia(t, p.floor, leg.floor);
+  if (route) [p.ride, p.rest = null] = route;
+  p.stage = 'toShaft';
+  p.timer = walkTicks(t, p.x - t.cols[p.ride?.shaft ?? 0]);
 }
 
 function arriveWalking(t, p) {
   if (p.stage === 'toShaft') {
-    p.x = t.shaft;
+    const shaft = p.ride?.shaft ?? 0;
+    p.x = t.cols[shaft];
     p.state = 'waiting';
     p.waitFrom = t.tick;
-    (t.waiting[p.floor] ??= []).push(p.id);
+    (t.waiting[wkey(shaft, p.floor)] ??= []).push(p.id);
   } else {
     p.x = p.leg.x;
     p.floor = p.leg.floor;
     p.state = p.leg.out ? 'away' : 'idle';
     p.leg = null;
     p.via = null;
+    p.ride = p.rest = null;
     countVisit(t, p);
   }
 }
@@ -454,7 +540,8 @@ function takeStairs(t, p) {
   removeFromTransport(t, p);
   p.state = 'walking';
   p.stage = 'final';
-  p.timer = Math.abs(p.leg.floor - p.floor) * t.config.stairTicks + walkTicks(t, t.shaft - p.leg.x);
+  p.ride = p.rest = null;
+  p.timer = Math.abs(p.leg.floor - p.floor) * t.config.stairTicks + walkTicks(t, p.x - p.leg.x);
   t.day.stairs = (t.day.stairs ?? 0) + 1;
 }
 
@@ -474,7 +561,7 @@ function byId(t, id) {
   }
   return index.get(id);
 }
-const target = p => p.via ?? p.leg.floor;
+const target = p => p.ride ? p.ride.to : p.via ?? p.leg.floor;
 const wants = p => Math.sign(target(p) - p.floor);
 // Der Schnellaufzug nimmt nur Fahrgäste mit, die von einer Halteetage zu einer Halteetage wollen.
 const canBoard = (car, p) => !car.express || (isExpressStop(p.floor) && isExpressStop(target(p)));
@@ -485,17 +572,19 @@ export const inService = (t, car) => Boolean(car.service) && t.tick >= car.servi
 
 function assignCalls(t) {
   const owners = new Map();
-  for (const [floor, queue] of Object.entries(t.waiting)) {
+  for (const [key, queue] of Object.entries(t.waiting)) {
     if (!queue.length) continue;
+    const [shaft, floor] = parseKey(key);
     let best = -1;
     let bestCost = Infinity;
     t.cars.forEach((car, index) => {
+      if ((car.shaft ?? 0) !== shaft) return;
       if (car.load.length >= t.config.carCapacity || inService(t, car)) return;
       if (!queue.some(id => canBoard(car, byId(t, id)))) return;
-      const cost = Math.abs(car.floor - Number(floor)) + (car.load.length ? 3 : 0);
+      const cost = Math.abs(car.floor - floor) + (car.load.length ? 3 : 0);
       if (cost < bestCost) { best = index; bestCost = cost; }
     });
-    if (best >= 0) owners.set(Number(floor), best);
+    if (best >= 0) owners.set(key, best);
   }
   return owners;
 }
@@ -503,7 +592,7 @@ function assignCalls(t) {
 function demandFloors(t, car, index, owners) {
   const floors = new Set();
   for (const id of car.load) floors.add(target(byId(t, id)));
-  for (const [floor, owner] of owners) if (owner === index && t.waiting[floor].length) floors.add(floor);
+  for (const [key, owner] of owners) if (owner === index && t.waiting[key].length) floors.add(parseKey(key)[1]);
   return floors;
 }
 function demandAhead(t, car, index, owners, dir) {
@@ -515,17 +604,28 @@ const ridersAhead = (t, car, dir) => car.load.some(id => Math.sign(target(byId(t
 
 function shouldStop(t, car, index, owners) {
   if (car.load.some(id => target(byId(t, id)) === car.floor)) return true;
-  const queue = (t.waiting[car.floor] ?? []).filter(id => canBoard(car, byId(t, id)));
+  const queue = queueAt(t, car.shaft ?? 0, car.floor).filter(id => canBoard(car, byId(t, id)));
   if (!queue.length || car.load.length >= t.config.carCapacity || inService(t, car)) return false;
   const free = !demandAhead(t, car, index, owners, car.dir);
   return queue.some(id => car.dir === 0 || free || wants(byId(t, id)) === car.dir);
 }
 
 function openDoors(t, car) {
+  const shaft = car.shaft ?? 0;
+  const column = t.cols?.[shaft] ?? t.shaft;
   for (const id of car.load.filter(id => target(byId(t, id)) === car.floor)) {
     const p = byId(t, id);
     p.floor = car.floor;
-    p.x = t.shaft;
+    p.x = column;
+    if (p.rest) {                                     // Umstieg auf den nächsten Schacht: zu Fuß zur anderen Spalte
+      p.ride = p.rest;
+      p.rest = null;
+      p.state = 'walking';
+      p.stage = 'toShaft';
+      p.timer = walkTicks(t, column - t.cols[p.ride.shaft]);
+      continue;
+    }
+    p.ride = null;
     if (p.via === car.floor) {                        // Umstieg in der Sky-Lobby
       p.via = null;
       p.state = 'waiting';
@@ -535,11 +635,11 @@ function openDoors(t, car) {
     }
     p.state = 'walking';
     p.stage = 'final';
-    p.timer = walkTicks(t, t.shaft - p.leg.x);
+    p.timer = walkTicks(t, column - p.leg.x);
   }
   car.load = car.load.filter(id => byId(t, id).state === 'riding');
 
-  const queue = inService(t, car) ? [] : (t.waiting[car.floor] ?? []).filter(id => canBoard(car, byId(t, id)));
+  const queue = inService(t, car) ? [] : queueAt(t, shaft, car.floor).filter(id => canBoard(car, byId(t, id)));
   if (car.load.length) {
     if (!ridersAhead(t, car, car.dir)) car.dir = -car.dir;
   } else if (queue.length) {
@@ -550,7 +650,8 @@ function openDoors(t, car) {
     if (car.load.length >= t.config.carCapacity) break;
     const p = byId(t, id);
     if (car.dir !== 0 && wants(p) !== car.dir) continue;
-    t.waiting[car.floor].splice(t.waiting[car.floor].indexOf(id), 1);
+    const line = t.waiting[wkey(shaft, car.floor)];
+    line.splice(line.indexOf(id), 1);
     car.load.push(id);
     p.state = 'riding';
     if (!car.express) p.via = null;                   // eine normale Kabine fährt bis zum Ziel durch
@@ -635,7 +736,7 @@ function endOfDay(t) {
 // Ab zwei Kabinen fällt gelegentlich eine für 3–5 Stunden zur Wartung aus (vormittags bis nachmittags).
 // Mit nur einer Kabine passiert das nie, sonst stünde der Turm still.
 function scheduleService(t) {
-  const locals = t.cars.flatMap((car, index) => car.express ? [] : [index]);
+  const locals = t.cars.flatMap((car, index) => car.express || car.shaft ? [] : [index]);
   if (locals.length < 2 || random(t) >= t.config.serviceChance) return;
   const index = locals[Math.floor(random(t) * locals.length)];
   if (t.cars[index].service) return;
@@ -672,11 +773,14 @@ export function tick(t) {
   const owners = assignCalls(t);
   t.cars.forEach((car, index) => stepCar(t, car, index, owners));
   let waiting = 0;
-  for (const floor in t.waiting) {
-    const count = t.waiting[floor].length;
+  const perFloor = new Map();
+  for (const key in t.waiting) {
+    const count = t.waiting[key].length;
     waiting += count;
-    captureQueuePeak(t.statistics, Number(floor), count);
+    const floor = parseKey(key)[1];
+    perFloor.set(floor, (perFloor.get(floor) ?? 0) + count);
   }
+  for (const [floor, count] of perFloor) captureQueuePeak(t.statistics, floor, count);
   t.day.queueMax = Math.max(t.day.queueMax, waiting);
 }
 
@@ -703,7 +807,7 @@ export function summary(t, { currentDay = false } = {}) {
 }
 
 export function queueOnFloor(t, floor) {
-  const queue = t.waiting[floor] ?? [];
+  const queue = Object.keys(t.waiting).filter(key => parseKey(key)[1] === floor).flatMap(key => t.waiting[key]);
   const destinations = new Map();
   let longestWait = 0;
   for (const id of queue) {
@@ -739,9 +843,10 @@ export function liveStats(t) {
 // Prüft die Grundregel: Jede Person ist an genau einem Ort (Wartezone, Kabine oder keins von beiden).
 export function checkInvariants(t) {
   const queued = new Map();
-  for (const [floor, queue] of Object.entries(t.waiting)) {
+  for (const [key, queue] of Object.entries(t.waiting)) {
+    const floor = parseKey(key)[1];
     for (const id of queue) queued.set(id, (queued.get(id) ?? 0) + 1);
-    if (queue.some(id => byId(t, id)?.floor !== Number(floor))) throw new Error(`Falsche Etage in Warteschlange ${floor}`);
+    if (queue.some(id => byId(t, id)?.floor !== floor)) throw new Error(`Falsche Etage in Warteschlange ${floor}`);
   }
   const riding = new Map();
   for (const car of t.cars) {

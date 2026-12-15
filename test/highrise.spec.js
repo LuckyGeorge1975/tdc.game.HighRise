@@ -1185,3 +1185,39 @@ test('Mobiles Baumenü filtert Räume, merkt Reiter und räumt altes Feedback au
     await expect(page.getByRole('button', { name: 'Etage 1, Feld 1, Wohnung', exact: true })).toBeVisible();
   } finally { await page.close(); }
 });
+
+test('Aussparungen lassen sich setzen, werden als Fassadenloch gezeichnet und in der Wege-Ansicht ausgewertet', async ({ page }) => {
+  const game = { ...newGame(), speed: 0, cash: 50000, floors: [[], [{ type: 'office', start: 0 }], []] };
+  await page.addInitScript(saved => { if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', saved); } }, JSON.stringify(game));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('./');
+  await page.getByText('Grundriss erweitern').click();
+  await page.locator('#toggle-void').click();
+  const cell = page.locator('#tower-level-2 .cell').last();
+  await cell.click();
+  await expect(page.locator('.cell.void')).toHaveCount(1);
+  await expect(page.locator('#message')).toContainText('Aussparung geschaffen');
+  await page.locator('#heatmap-mode').selectOption('paths');
+  await expect(page.locator('.room[data-heat]')).toHaveCount(1);
+  await expect(page.locator('#heatmap-legend')).toContainText('bis 3 Felder');
+});
+
+test('Ein Zwischenaufzug wird in zwei Klicks gebaut, hat ein Aufzugshäuschen und eine eigene Kabine', async ({ page }) => {
+  const floors = [[]];
+  for (let floor = 1; floor <= 8; floor++) floors.push(floor === 4 ? [{ type: 'office', start: 0 }] : []);
+  const game = { ...newGame(), speed: 0, cash: 90000, floors };
+  await page.addInitScript(saved => { if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', saved); } }, JSON.stringify(game));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('./');
+  await page.getByText('Grundriss erweitern').click();
+  await page.locator('#build-extra-shaft').click();
+  await page.locator('#tower-level-2 .cell[data-column="8"]').click();
+  await expect(page.locator('#message')).toContainText('obere Ende');
+  await page.locator('#tower-level-5 .cell[data-column="8"]').click();
+  await expect(page.locator('#message')).toContainText('Zwischenaufzug von');
+  await expect(page.locator('.shaft.extra')).toHaveCount(4);
+  await expect(page.locator('.shaft-cap')).toHaveCount(1);
+  await expect(page.locator('#tower-level-6 .shaft-cap')).toHaveCount(1);
+  await expect(page.locator('.lift-car.shuttle')).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/extra-shaft.png' });
+});

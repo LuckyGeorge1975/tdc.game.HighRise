@@ -7,7 +7,7 @@ const DOOR_HOLD_MS = 65;
 const CAR_MS_PER_FLOOR = 210;
 
 function personX(person, traffic, queueIndex) {
-  const shaft = traffic.shaft ?? SHAFT;
+  const shaft = traffic.cols?.[person.ride?.shaft ?? 0] ?? traffic.shaft ?? SHAFT;
   const leftColumn = traffic.left ?? 0;
   if (person.state === 'waiting') {
     const distance = 0.7 + 0.25 * queueIndex;
