@@ -274,6 +274,12 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   grid-column: var(--shaft-column); z-index: 1; border-inline: 2px solid #7790a3;
   background: #273b49 var(--art-shaft) center / 100% 100% no-repeat;
 }
+.shaft.extra { z-index: 1; }
+.shaft-cap {
+  z-index: 1; display: grid; place-items: center; margin: 12% 4% 0; background: #36485a; border: 2px solid #7790a3; border-radius: 3px;
+  color: #cfe0ec; font: 700 7px ui-monospace, monospace; text-transform: uppercase;
+}
+.lift-car.shuttle { border-color: #9fd0a4; }
 .lift-car {
   position: absolute; z-index: 1; pointer-events: none; left: calc(var(--shaft-left, 42.4%) + var(--i, 0) * var(--shaft-width, 6.9%) / var(--n, 1)); bottom: 0;
   display: grid; place-items: center; color: #fff; font: 700 11px ui-monospace, monospace;
