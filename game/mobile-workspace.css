@@ -120,14 +120,46 @@
   #build-sheet .construction h2,
   #build-sheet .tower-actions h2,
   #build-layout-panel .layout-tools summary { display: none; }
-  #build-sheet .tower-actions .build-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  #build-sheet .build-actions {
+    grid-template-columns: minmax(0, 1fr);
     grid-auto-flow: row;
     grid-auto-columns: auto;
     overflow: visible;
   }
+  #build-sheet :is(.build-list, .build-actions, .layout-actions) { gap: 4px; }
+  #build-sheet .tool {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr) max-content;
+    gap: 2px 8px;
+    min-height: 46px;
+    padding: 5px 8px;
+    line-height: 1.25;
+  }
+  #build-sheet .tool .tool-icon { grid-area: 1 / 1 / span 2; }
+  #build-sheet .tool-copy strong { font-size: 13px; }
+  #build-sheet .tool b { grid-column: -2; grid-row: 1; margin: 0; font-size: 11px; }
+  #build-sheet .room-tool { grid-template-columns: 30px max-content minmax(0, 1fr) max-content; }
+  #build-sheet .room-tool .tool-copy { display: contents; }
+  #build-sheet .room-tool strong { grid-area: 1 / 2 / auto / span 2; }
+  #build-sheet .room-tool small { grid-area: 2 / 2; }
+  #build-sheet .room-tag { display: none; }
+  #build-sheet .room-stats { grid-area: 2 / 3 / auto / -1; padding: 0; border: 0; }
+  #build-sheet .room-forecast { grid-area: 3 / 2 / auto / -1; }
+  #build-sheet .room-tool:is([hidden], [data-filtered]) { display: none; }
+  #build-sheet .build-room-filter:not([hidden]) {
+    position: sticky; top: 0; z-index: 1;
+    display: flex; align-items: center; gap: 8px; padding: 0 0 6px;
+    background: var(--panel); color: var(--muted); font-size: 13px;
+  }
+  #build-room-category {
+    min-height: 44px; max-width: 100%; padding: 4px 8px;
+    color: var(--text); background: #202b38; border: 1px solid #526477; border-radius: 6px; font: inherit;
+  }
   #build-layout-panel .layout-tools { margin-top: 0; }
-  #build-layout-panel .layout-actions button { min-height: 44px; }
+  #build-layout-panel .layout-actions { grid-template-columns: minmax(0, 1fr); }
+  #build-layout-panel .layout-actions button {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px;
+  }
   #info-overview-panel .goal { margin-bottom: 0; }
   #info-overview-panel .goal-steps > p { grid-column: 1 / -1; }
   #info-overview-panel .day-event { margin: 8px 0 0; }

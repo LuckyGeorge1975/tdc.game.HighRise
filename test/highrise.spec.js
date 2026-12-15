@@ -605,9 +605,9 @@ test('Der Schnellaufzug lässt sich aus dem Ausbau-Tab zweimal bauen', async ({ 
   await openMobileBuild(page, 'Ausbau');
   const actions = page.locator('#tower-actions');
   const buttons = await actions.getByRole('button').all();
-  expect(buttons).toHaveLength(11);
+  expect(buttons).toHaveLength(7);
   const positions = await Promise.all(buttons.map(item => item.boundingBox()));
-  expect(new Set(positions.map(item => item.y)).size).toBe(6);
+  expect(new Set(positions.map(item => item.y)).size).toBe(buttons.length);
 
   const button = actions.locator('#express-build');
   await expect(button.locator('#express-price')).toHaveText('15.000 €');
@@ -712,7 +712,7 @@ test.describe('Android-Ansicht für Grundriss und Heatmaps', () => {
     await page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, freies Feld' }).tap();
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 1, Aufzug' })).toBeVisible();
     await checkRoofAlignment();
-    await page.getByRole('button', { name: 'Bauen', exact: true }).tap();
+    await openMobileBuild(page);
     await page.getByRole('button', { name: /^Laden / }).tap();
     await page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, freies Feld' }).tap();
     await expect(page.getByRole('button', { name: 'Untergeschoss 1, Feld 2, Laden' })).toBeVisible();
@@ -1126,6 +1126,63 @@ test('Mobiles Stadtziel zeigt neue Räume und Risiken und wartet auf Bestätigun
     await expect(page.locator('#clock')).not.toHaveText(stoppedAt);
     await page.reload();
     await expect(goal).toBeHidden();
+  } finally { await page.close(); }
+});
+
+test('Mobiles Baumenü filtert Räume, merkt Reiter und räumt altes Feedback auf', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  try {
+    const saved = { ...emptyGame(), milestone: 4, speed: 0, floors: [[], [], [], [], [], [], []] };
+    await page.addInitScript(game => {
+      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', JSON.stringify(game));
+    }, saved);
+    await page.goto('./');
+    const sheet = page.getByRole('dialog', { name: 'Bauen' });
+    const tab = name => sheet.getByRole('tab', { name, exact: true });
+    const open = () => page.getByRole('button', { name: 'Bauen', exact: true }).tap();
+    const close = () => sheet.getByRole('button', { name: 'Baumenü schließen' }).tap();
+    const category = sheet.getByRole('combobox', { name: 'Raumtyp' });
+    const cards = sheet.getByRole('group', { name: 'Räume' }).getByRole('button');
+    const checkFits = async () => {
+      expect(await sheet.locator('.workspace-sheet-content').evaluate(area => ({
+        scroll: area.scrollHeight - area.clientHeight, page: document.documentElement.scrollHeight,
+      }))).toEqual({ scroll: 0, page: 915 });
+    };
+
+    await open();
+    await expect(sheet.getByRole('tab')).toHaveText(['Räume', 'Ausbau', 'Grundriss', 'Betrieb']);
+    await expect(cards).toHaveCount(13);
+    for (const [filter, count] of [['Wohnen', 3], ['Gewerbe', 7], ['Service', 3]]) {
+      await category.selectOption({ label: filter });
+      await expect(cards).toHaveCount(count);
+      await checkFits();
+    }
+    await tab('Betrieb').tap();
+    await expect(sheet.getByRole('tabpanel', { name: 'Betrieb' }).getByRole('button')).toHaveCount(4);
+    await expect(sheet.locator('#express-build')).toBeHidden();
+    await checkFits();
+    await sheet.locator('#ad-build').tap();
+    await expect(sheet.locator('#build-feedback')).toContainText('lohnt keine Werbung');
+    await tab('Grundriss').tap();
+    await expect(sheet.locator('#build-feedback')).toBeHidden();
+    await expect(page.locator('#message')).not.toContainText('lohnt keine Werbung');
+    await checkFits();
+    await close();
+    await open();
+    await expect(tab('Grundriss')).toHaveAttribute('aria-selected', 'true');
+    await page.reload();
+    await open();
+    await expect(tab('Grundriss')).toHaveAttribute('aria-selected', 'true');
+    await tab('Grundriss').press('ArrowRight');
+    await expect(tab('Betrieb')).toBeFocused();
+    await expect(sheet.locator('#build-feedback')).toBeHidden();
+
+    await tab('Räume').tap();
+    await category.selectOption({ label: 'Wohnen' });
+    await sheet.getByRole('button', { name: /^Wohnung / }).tap();
+    await expect(sheet).toBeHidden();
+    await page.getByRole('button', { name: 'Etage 1, Feld 1, freies Feld', exact: true }).tap();
+    await expect(page.getByRole('button', { name: 'Etage 1, Feld 1, Wohnung', exact: true })).toBeVisible();
   } finally { await page.close(); }
 });
 

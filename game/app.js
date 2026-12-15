@@ -110,11 +110,13 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'tool room-tool';
+  button.dataset.roomCategory = ['flat', 'condo', 'penthouse'].includes(type) ? 'housing' :
+    ['security', 'housekeeping', 'parking'].includes(type) ? 'service' : 'business';
   const hourly = info.upkeep ? `−${rentPerHour(info.upkeep)}` : rentPerHour(info.income);
   const capacity = `${numbers.format(info.people)} Pers.`;
   button.innerHTML = `
     <span class="tool-icon ${type}" data-icon="${info.icon}"></span>
-    <span class="tool-copy"><strong>${info.name}</strong><small></small></span>
+    <span class="tool-copy"><strong>${info.name}</strong><small><span class="room-tag">${info.tag} · </span><span class="room-size"></span></small></span>
     <b></b>
     <span class="room-stats">${capacity} · ${type === 'condo' ? `${rentPerHour(info.soldIncome)} nach Verkauf` : hourly}</span>
     ${type === 'housekeeping' ? `<span class="room-forecast">Betreut bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels</span>` : ''}
@@ -183,10 +185,10 @@ function announce(message, error = false) {
   const status = byId('message');
   status.textContent = message;
   status.classList.toggle('error', error);
-  if (buildSheet.open && error) {
+  if (buildSheet.open) {
     const feedback = byId('build-feedback');
-    feedback.textContent = message;
-    feedback.hidden = false;
+    feedback.textContent = error ? message : '';
+    feedback.hidden = !error;
   }
 }
 
@@ -241,7 +243,7 @@ function updateTools() {
     const floorRequirement = info.minFloor ? ` · ab Etage ${info.minFloor}` : '';
     button.disabled = Boolean(heightMissing);
     button.setAttribute('aria-pressed', String(selected === type));
-    button.querySelector('small').textContent = `${info.tag} · ${info.width} Felder${floorRequirement}`;
+    button.querySelector('.room-size').textContent = `${info.width} Felder${floorRequirement}`;
     button.querySelector('b').textContent = money(info.cost);
     button.classList.toggle('over-budget', !heightMissing && state.cash < info.cost);
     if (info.visitors) {
@@ -257,6 +259,7 @@ function updateTools() {
         `${penthouseRentNote} · derzeit ${rentPerHour(info.income * penthouseFactor(state.satisfaction))}`;
     }
   }
+  workspace.updateRoomFilters();
   for (const [id, cost, full] of [
     ['extend-west', WING_COST, (state.west ?? 0) >= MAX_WINGS],
     ['extend-east', WING_COST, (state.east ?? 0) >= MAX_WINGS],
