@@ -1,6 +1,7 @@
 import { initMobileWorkspace } from './mobile-workspace.js';
 import { initGoalDialog } from './goal-dialog.js';
 import { initStatistics } from './statistics-ui.js';
+import { compareRooms } from './room-statistics.js';
 import { trafficDayStats } from './statistics.js';
 import { drawIcons } from './icons.js';
 import { activateGraphics } from './graphics.js';
@@ -110,11 +111,13 @@ for (const [type, info] of Object.entries(ROOM_TYPES)) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'tool room-tool';
+  button.dataset.roomCategory = ['flat', 'condo', 'penthouse'].includes(type) ? 'housing' :
+    ['security', 'housekeeping', 'parking'].includes(type) ? 'service' : 'business';
   const hourly = info.upkeep ? `−${rentPerHour(info.upkeep)}` : rentPerHour(info.income);
   const capacity = `${numbers.format(info.people)} Pers.`;
   button.innerHTML = `
     <span class="tool-icon ${type}" data-icon="${info.icon}"></span>
-    <span class="tool-copy"><strong>${info.name}</strong><small></small></span>
+    <span class="tool-copy"><strong>${info.name}</strong><small><span class="room-tag">${info.tag} · </span><span class="room-size"></span></small></span>
     <b></b>
     <span class="room-stats">${capacity} · ${type === 'condo' ? `${rentPerHour(info.soldIncome)} nach Verkauf` : hourly}</span>
     ${type === 'housekeeping' ? `<span class="room-forecast">Betreut bis zu ${HOTELS_PER_HOUSEKEEPING} Hotels</span>` : ''}
@@ -146,6 +149,31 @@ const statistics = initStatistics({
       today: trafficDayStats(day, traffic.day, traffic.statistics.peak),
       floorName: floorLabel, ticksPerMinute: TICKS_PER_MINUTE,
     };
+  },
+  getRooms(mode, period) {
+    const left = leftColumn(state);
+    return compareRooms(mode, period, state, traffic).map(entry => ({
+      ...entry,
+      name: ROOM_TYPES[entry.room.type].name,
+      location: `${floorLabel(entry.floor)} · Feld ${entry.room.start - left + 1}`,
+    }));
+  },
+  jumpToRoom({ floor, room, name, location }, mode, period) {
+    const visual = roomVisuals.get(heatmapRoomKey(floor, room));
+    if (!visual) return;
+    workspace.closeInfo();
+    heatmapMode.value = mode;
+    if (mode === 'visits') heatmapPeriod.value = period;
+    refreshHeatmapControls();
+    jumpToFloor(floor);
+    const bounds = visual.getBoundingClientRect();
+    const view = viewport.getBoundingClientRect();
+    viewport.scrollLeft += bounds.left - view.left + (bounds.width - view.width) / 2;
+    viewport.scrollIntoView({ block: 'nearest' });
+    visual.classList.add('statistic-target');
+    setFocus(floor, room.start, { focus: false });
+    getCell(floor, room.start)?.focus({ preventScroll: true });
+    announce(`${name} · ${location}`);
   },
   jumpToBottleneck(floor) {
     workspace.closeInfo();
@@ -183,10 +211,10 @@ function announce(message, error = false) {
   const status = byId('message');
   status.textContent = message;
   status.classList.toggle('error', error);
-  if (buildSheet.open && error) {
+  if (buildSheet.open) {
     const feedback = byId('build-feedback');
-    feedback.textContent = message;
-    feedback.hidden = false;
+    feedback.textContent = error ? message : '';
+    feedback.hidden = !error;
   }
 }
 
@@ -241,7 +269,7 @@ function updateTools() {
     const floorRequirement = info.minFloor ? ` · ab Etage ${info.minFloor}` : '';
     button.disabled = Boolean(heightMissing);
     button.setAttribute('aria-pressed', String(selected === type));
-    button.querySelector('small').textContent = `${info.tag} · ${info.width} Felder${floorRequirement}`;
+    button.querySelector('.room-size').textContent = `${info.width} Felder${floorRequirement}`;
     button.querySelector('b').textContent = money(info.cost);
     button.classList.toggle('over-budget', !heightMissing && state.cash < info.cost);
     if (info.visitors) {
@@ -257,6 +285,7 @@ function updateTools() {
         `${penthouseRentNote} · derzeit ${rentPerHour(info.income * penthouseFactor(state.satisfaction))}`;
     }
   }
+  workspace.updateRoomFilters();
   for (const [id, cost, full] of [
     ['extend-west', WING_COST, (state.west ?? 0) >= MAX_WINGS],
     ['extend-east', WING_COST, (state.east ?? 0) >= MAX_WINGS],
@@ -404,7 +433,7 @@ function updateHud() {
     byId('day-event-effect').textContent = event.text;
   }
 
-  if (heatmapMode.value === 'income') refreshHeatmap();
+  if (heatmapMode.value === 'income' || heatmapMode.value === 'income-per-cell') refreshHeatmap();
 
   byId('history').replaceChildren(...state.history.map(event => {
     const entry = document.createElement('li');
@@ -775,6 +804,7 @@ function refreshHeatmap() {
 
 function refreshHeatmapControls() {
   const mode = heatmapMode.value;
+  grid.querySelector('.statistic-target')?.classList.remove('statistic-target');
   const legend = byId('heatmap-legend');
   const note = byId('heatmap-note');
   legend.hidden = note.hidden = byId('heatmap-bar').hidden = mode === 'normal';

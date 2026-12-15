@@ -1,9 +1,12 @@
 const byId = id => document.getElementById(id);
+const BUILD_TAB_KEY = 'highrise.ui.build-tab.v1';
+const ROOM_FILTER_MIN = 8;
 
-function registerTabs(sheet) {
+function registerTabs(sheet, onSelect) {
   const tabs = [...sheet.querySelectorAll('[role="tab"]')];
   const scrollContainer = sheet.querySelector('.workspace-sheet-content');
-  const activate = (tab, focus = false) => {
+  const activate = (tab, focus = false, remember = false) => {
+    const changed = tab.getAttribute('aria-selected') !== 'true';
     for (const candidate of tabs) {
       const current = candidate === tab;
       candidate.setAttribute('aria-selected', String(current));
@@ -11,11 +14,12 @@ function registerTabs(sheet) {
       byId(candidate.getAttribute('aria-controls')).hidden = !current;
     }
     scrollContainer.scrollTop = 0;
+    if (remember) onSelect?.(tab, changed);
     if (focus) tab.focus({ preventScroll: true });
   };
 
   tabs.forEach((tab, index) => {
-    tab.addEventListener('click', () => activate(tab, true));
+    tab.addEventListener('click', () => activate(tab, true, true));
     tab.addEventListener('keydown', event => {
       const last = tabs.length - 1;
       const next = {
@@ -26,7 +30,7 @@ function registerTabs(sheet) {
       }[event.key];
       if (!next) return;
       event.preventDefault();
-      activate(next, true);
+      activate(next, true, true);
     });
   });
   return activate;
@@ -36,7 +40,28 @@ export function initMobileWorkspace() {
   const compact = matchMedia('(max-width: 720px)');
   const build = byId('build-sheet');
   const info = byId('info-sheet');
-  const activateBuild = registerTabs(build);
+  const feedback = byId('build-feedback');
+  const towerMessage = byId('message');
+  const clearBuildFeedback = () => {
+    if (!feedback.hidden && towerMessage.classList.contains('error') && towerMessage.textContent === feedback.textContent) {
+      towerMessage.textContent = '';
+      towerMessage.classList.remove('error');
+    }
+    feedback.hidden = true;
+    feedback.textContent = '';
+  };
+  let lastBuildTab;
+  try {
+    const saved = byId(localStorage.getItem(BUILD_TAB_KEY));
+    if (saved?.matches('[role="tab"]') && build.contains(saved)) lastBuildTab = saved;
+  } catch {
+    // Das zuletzt gewählte Menü bleibt auch ohne lokalen Speicher in dieser Sitzung erhalten.
+  }
+  const activateBuild = registerTabs(build, (tab, changed) => {
+    lastBuildTab = tab;
+    if (changed) clearBuildFeedback();
+    try { localStorage.setItem(BUILD_TAB_KEY, tab.id); } catch { /* Lokaler Speicher ist optional. */ }
+  });
   const activateInfo = registerTabs(info);
   const viewport = byId('viewport');
   const outlets = [...document.querySelectorAll('[data-compact-target]')].map(node => {
@@ -46,6 +71,20 @@ export function initMobileWorkspace() {
   });
   const extension = document.querySelector('.layout-tools');
   const legend = byId('heatmap-key');
+  const category = byId('build-room-category');
+  const roomCards = [...byId('build-list').children];
+  const updateRoomFilters = () => {
+    const availableCount = roomCards.filter(card => !card.hidden).length;
+    byId('build-room-filter').hidden = availableCount < ROOM_FILTER_MIN;
+    if (availableCount < ROOM_FILTER_MIN) category.value = 'all';
+    for (const card of roomCards) {
+      card.toggleAttribute('data-filtered', category.value !== 'all' && card.dataset.roomCategory !== category.value);
+    }
+  };
+  category.addEventListener('change', () => {
+    updateRoomFilters();
+    build.querySelector('.workspace-sheet-content').scrollTop = 0;
+  });
   let desktopExtensionOpen = extension.open;
   const place = () => {
     if (compact.matches) desktopExtensionOpen = extension.open;
@@ -69,10 +108,11 @@ export function initMobileWorkspace() {
   });
   return {
     isOpen: () => build.open || info.open,
-    openBuild(tab) {
-      byId('build-feedback').hidden = true;
+    updateRoomFilters,
+    openBuild(defaultTab) {
+      clearBuildFeedback();
       build.showModal();
-      activateBuild(byId(tab), true);
+      activateBuild(lastBuildTab ?? byId(defaultTab), true);
     },
     closeBuild() {
       if (!build.open) return;
