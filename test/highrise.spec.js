@@ -1144,3 +1144,23 @@ test('Aussparungen lassen sich setzen, werden als Fassadenloch gezeichnet und in
   await expect(page.locator('.room[data-heat]')).toHaveCount(1);
   await expect(page.locator('#heatmap-legend')).toContainText('bis 3 Felder');
 });
+
+test('Ein Zwischenaufzug wird in zwei Klicks gebaut, hat ein Aufzugshäuschen und eine eigene Kabine', async ({ page }) => {
+  const floors = [[]];
+  for (let floor = 1; floor <= 8; floor++) floors.push(floor === 4 ? [{ type: 'office', start: 0 }] : []);
+  const game = { ...newGame(), speed: 0, cash: 90000, floors };
+  await page.addInitScript(saved => { if (!sessionStorage.getItem('eigener-stand')) { sessionStorage.setItem('eigener-stand', '1'); localStorage.setItem('highrise.save.v1', saved); } }, JSON.stringify(game));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('./');
+  await page.getByText('Grundriss erweitern').click();
+  await page.locator('#build-extra-shaft').click();
+  await page.locator('#tower-level-2 .cell[data-column="8"]').click();
+  await expect(page.locator('#message')).toContainText('obere Ende');
+  await page.locator('#tower-level-5 .cell[data-column="8"]').click();
+  await expect(page.locator('#message')).toContainText('Zwischenaufzug von');
+  await expect(page.locator('.shaft.extra')).toHaveCount(4);
+  await expect(page.locator('.shaft-cap')).toHaveCount(1);
+  await expect(page.locator('#tower-level-6 .shaft-cap')).toHaveCount(1);
+  await expect(page.locator('.lift-car.shuttle')).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/extra-shaft.png' });
+});
