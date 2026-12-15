@@ -1,5 +1,6 @@
-import { ROOM_TYPES, allFloors, roomEconomy, roomCenter, walkDistance, NOISE_FACTOR } from './simulation.js';
-import { liveStats, venueMeasurement } from './traffic.js';
+import { ROOM_TYPES, allFloors, roomCenter, walkDistance, NOISE_FACTOR } from './simulation.js';
+import { venueMeasurement } from './traffic.js';
+import { roomReturns } from './room-statistics.js';
 
 const amount = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const signed = value => `${value > 0 ? '+' : ''}${amount.format(value)}`;
@@ -9,6 +10,9 @@ export const heatmapRoomKey = (floor, room) => `${floor}:${room.start}`;
 export const HEATMAP_LEGENDS = {
   income: [
     ['loss', 'Verlust'], ['zero', '0 €'], ['low', 'bis +15 €/h'], ['high', 'über +15 €/h'],
+  ],
+  'income-per-cell': [
+    ['loss', 'Verlust'], ['zero', '0 €'], ['low', 'bis +5 €/h'], ['high', 'über +5 €/h'],
   ],
   visits: [
     ['missing', 'Keine Messdaten'], ['zero', '0 Besuche'], ['low', 'unter 50 %'], ['mid', 'ab 50 %'], ['high', 'ab 100 %'],
@@ -22,6 +26,7 @@ export const HEATMAP_LEGENDS = {
 };
 export const HEATMAP_NOTES = {
   income: 'Laufender Beitrag in €/h nach Raumunterhalt. Sternebonus, gemeinsame Turmkosten und Einmalzahlungen fließen in den Kontostand ein.',
+  'income-per-cell': 'Laufender Beitrag in €/h je Baufeld nach Raumunterhalt. Gemeinsame Turmkosten und Einmalzahlungen sind nicht enthalten.',
   visits: 'Ankünfte ohne eigenes Personal, im Verhältnis zum Tagesrichtwert. Heute zählt ab Mitternacht.',
   paths: 'Gehweg vom Aufzugsschacht bis zur nächsten Raumkante auf derselben Etage. Aussparungen in der Fassade sind Hindernisse; ein abgeschnittener Raum bräuchte einen weiteren Zugang.',
   presence: 'Personen jetzt vor Ort, im Verhältnis zur Raumkapazität.',
@@ -33,16 +38,17 @@ const presenceTypes = new Set(['flat', 'condo', 'office', 'hotel', 'penthouse'])
 const coordinates = (floor, x) => `${floor}:${x}`;
 
 export function heatmapValues(mode, period, state, traffic) {
-  if (mode === 'income') {
-    const { reliability, venueFill } = liveStats(traffic);
-    return new Map(roomEconomy(state, reliability, venueFill).map(({ floor, room, net, estimated, noisy }) => {
-      const shown = Math.round(net * 10) / 10;
-      const level = shown < 0 ? 'loss' : shown === 0 ? 'zero' : shown <= 15 ? 'low' : 'high';
+  if (mode === 'income' || mode === 'income-per-cell') {
+    const byCell = mode === 'income-per-cell';
+    const threshold = byCell ? 5 : 15;
+    return new Map(roomReturns(state, traffic).map(({ floor, room, net, perCell, estimated, noisy }) => {
+      const shown = Math.round((byCell ? perCell : net) * 10) / 10;
+      const level = shown < 0 ? 'loss' : shown === 0 ? 'zero' : shown <= threshold ? 'low' : 'high';
       return [heatmapRoomKey(floor, room), {
         level,
         value: signedMoney(shown),
         badge: signed(shown),
-        detail: `${signedMoney(net / ROOM_TYPES[room.type].width)} je Baufeld${estimated ? ' · Nachfrage geschätzt' : ''}${noisy ? ` · Nachtclub-Lärm −${Math.round((1 - NOISE_FACTOR) * 100)} %` : ''}`,
+        detail: `${byCell ? `${signedMoney(net)} für den Raum` : `${signedMoney(perCell)} je Baufeld`}${estimated ? ' · Nachfrage geschätzt' : ''}${noisy ? ` · Nachtclub-Lärm −${Math.round((1 - NOISE_FACTOR) * 100)} %` : ''}`,
       }];
     }));
   }

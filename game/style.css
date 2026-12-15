@@ -524,7 +524,7 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
 #heatmap-mode { max-width: 46%; }
 @media (max-width: 720px) {
   .blueprint-head { column-gap: 6px; padding-inline: 10px; }
-  #heatmap-mode { width: min(33%, 130px); }
+  #heatmap-mode { width: min(50%, 178px); max-width: none; }
 }
 
 .metric .floor-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
