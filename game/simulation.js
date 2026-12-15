@@ -449,6 +449,20 @@ export function buildTerrace(state) {
   return '';
 }
 
+// Komfort-Treppenhaus: Einmaliger Ausbau (ab 4 Etagen). Genervte Wartende nehmen die Treppe früher (ab Stress 18 statt 30), auch bis zu
+// 5 statt 3 Etagen weit und mit kürzerer Gehzeit je Etage (siehe `STAIRWELL_CONFIG` in traffic.js). Entlastet den Aufzug und verhindert Absprünge.
+export const STAIRWELL_COST = 12000;
+export const STAIRWELL_MIN_FLOORS = 4;
+export function buildStairwell(state) {
+  if (state.stairwell) return 'Das Komfort-Treppenhaus steht bereits.';
+  if (state.floors.length - 1 < STAIRWELL_MIN_FLOORS) return `Das Treppenhaus braucht mindestens ${STAIRWELL_MIN_FLOORS} Etagen.`;
+  if (state.cash < STAIRWELL_COST) return 'Das Baubudget reicht nicht aus.';
+  recordConstruction(state, -STAIRWELL_COST);
+  state.stairwell = true;
+  appendEvent(state, 'Komfort-Treppenhaus gebaut: Wartende weichen früher und weiter auf die Treppe aus.');
+  return '';
+}
+
 // Dispo: Rutscht die Kasse ins Minus (z. B. durch Unterhalt), berechnet die Bank täglich Zinsen auf die Schulden.
 export const OVERDRAFT_DAILY_RATE = 0.03;
 export const overdraftInterest = cash => cash < 0 ? Math.max(1, Math.round(-cash * OVERDRAFT_DAILY_RATE)) : 0;
@@ -708,6 +722,7 @@ export function loadGame(raw, fallback = newGame) {
     if (!(Number.isSafeInteger(saved.loan) && saved.loan >= 0 && saved.loan <= LOAN_AMOUNT * (1 + LOAN_FEE))) delete saved.loan;
     if (!Number.isSafeInteger(saved.taxBase)) delete saved.taxBase;
     if (!(Number.isInteger(saved.boulevard) && saved.boulevard >= 1 && saved.boulevard <= BOULEVARD_COSTS.length)) delete saved.boulevard;
+    if (saved.stairwell !== true) delete saved.stairwell;
     if (saved.terrace !== true) delete saved.terrace;
     if (typeof saved.insured !== 'boolean') delete saved.insured;
     if (!RENT_POLICIES[saved.rentPolicy]) delete saved.rentPolicy;

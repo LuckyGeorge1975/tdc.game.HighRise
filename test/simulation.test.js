@@ -4,7 +4,7 @@ import {
   COLUMNS, FLOOR_COST, SHAFT_MOVE_COST, ROOM_TYPES, GOALS, LIFT_COST, MAX_FLOORS, MAX_LIFT, SHAFT,
   extendWidth, digBasement, moveShaft, shaftColumn, bottomFloor, leftColumn, rightColumn, roomEconomy,
   newGame as emptyGame, loadGame, population, roomAt, buildRoom, demolishRoom, undoDemolition, buildFloor,
-  buildBoulevard, buildTerrace, boulevardLevel, boulevardFactor, BOULEVARD_COSTS, TERRACE_COST, TERRACE_MIN_FLOORS, TERRACE_INCOME, TERRACE_UPKEEP, decorationMood, upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, unlockedEventsBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, importGame, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
+  buildBoulevard, buildTerrace, boulevardLevel, boulevardFactor, BOULEVARD_COSTS, TERRACE_COST, TERRACE_MIN_FLOORS, TERRACE_INCOME, TERRACE_UPKEEP, decorationMood, upgradeLift, upgradeExpress, EXPRESS_COST, EXPRESS_COSTS, EXPRESS_MAX, EXPRESS_MIN_FLOORS, liftCapacity, advanceHour, hourlyNet, unlockedBy, unlockedEventsBy, venueDemand, evictRoom, penthouseFactor, PENTHOUSE_FULL_SATISFACTION, burglary, securityCoverage, SECURITY_FLOORS, BURGLARY_MAX_LOSS, condoPrice, CONDO_SALE_HOURS, CONDO_MIN_SATISFACTION, CONDO_MIN_PRICE, AMENITIES, serviceCoverage, HOTELS_PER_HOUSEKEEPING, HOTEL_MIN_SERVICE, venueKey, roomCenter, dayEvent, DAY_EVENTS, vipVisit, fire, FIRE_MAX_LOSS, VIP_MAX_BONUS, VIP_MIN_SATISFACTION, starRating, starBonus, noisyFloors, NOISE_FACTOR, takeLoan, repayLoan, buildStairwell, STAIRWELL_COST, STAIRWELL_MIN_FLOORS, importGame, taxDue, TAX_RATE, TAX_PERIOD_DAYS, toggleInsurance, insurancePremium, insuredLoss, INSURANCE_COVER, cycleRentPolicy, rentPolicy, RENT_POLICIES, startAd, adActive, AD_COST, AD_HOURS, AD_FACTOR, LOAN_AMOUNT, LOAN_INSTALLMENT, parkingFactor, PARKING_BONUS, overdraftInterest, OVERDRAFT_DAILY_RATE,
 } from '../game/simulation.js';
 import { createTraffic, liveStats, runTicks, syncPopulation, TICKS_PER_HOUR } from '../game/traffic.js';
 
@@ -981,4 +981,18 @@ test('Feuer und Einbrüche beginnen erst mit verfügbarer Sicherheitszentrale', 
   assert.deepEqual(unlockedEventsBy(2).map(event => event.title), ['Hochzeitssaison']);
   assert.deepEqual(unlockedEventsBy(3).map(event => event.title), ['Einbrüche', 'Feuer im Turm', 'VIP-Besuch']);
   assert.deepEqual(unlockedEventsBy(5), []);
+});
+
+test('Komfort-Treppenhaus: einmalig, ab 4 Etagen, braucht Budget, wird gespeichert', () => {
+  const state = { ...newGame(), cash: 50000 };
+  assert.match(buildStairwell(state), new RegExp(`${STAIRWELL_MIN_FLOORS} Etagen`));
+  while (state.floors.length - 1 < STAIRWELL_MIN_FLOORS) state.floors.push([]);
+  state.cash = 100;
+  assert.match(buildStairwell(state), /budget/);
+  state.cash = 50000;
+  assert.equal(buildStairwell(state), '');
+  assert.equal(state.cash, 50000 - STAIRWELL_COST);
+  assert.match(buildStairwell(state), /bereits/);
+  assert.equal(loadGame(JSON.stringify(state)).stairwell, true);
+  assert.equal(loadGame(JSON.stringify({ ...newGame(), stairwell: 1 })).stairwell, undefined);
 });
