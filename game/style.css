@@ -252,6 +252,7 @@ main { max-width: 1536px; margin: auto; padding: 24px; }
   content: '+'; position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
   color: #ffd5a1; font: 700 12px ui-monospace, monospace;
 }
+.cell.shaft-start { box-shadow: inset 0 0 0 2px var(--accent); }
 .cell.void { background: linear-gradient(#5d8fd6, #9cc4ee); box-shadow: inset 0 0 0 1px #2e4d7a, inset 0 6px 8px #1b2c3c66; }
 .cell.preview { background: #ffbd633b; box-shadow: inset 0 0 0 1px #ffc27c; }
 .cell.inspect-preview { background: #a3c4ef26; box-shadow: inset 0 0 0 1px #a3c4ef; }
@@ -480,7 +481,7 @@ dialog .dialog-close { position: absolute; top: 12px; right: 12px; }
 .layout-actions small { display: block; color: var(--accent); }
 #layout-feedback { margin: 8px 0 0; color: var(--danger); }
 .floor.basement { background: repeating-linear-gradient(145deg, #302a2b 0 9px, #3e3332 9px 10px); border-bottom-color: #928077; }
-#layout-summary { margin: 0 0 8px; color: var(--muted); }
+#layout-summary, #shaft-range { margin: 0 0 8px; color: var(--muted); }
 
 .heatmap-bar:not([hidden]) {
   display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; padding: 8px 13px;

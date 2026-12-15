@@ -230,13 +230,27 @@ function selectTool(type) {
   if (type === 'shaft') announce(starts ? 'Wähle eine markierte Spalte für den Schacht.' :
     'Für den Schacht ist eine freie Spalte auf allen Etagen und ausreichendes Budget nötig.', !starts);
   else if (type === 'elevator') announce(extraShafts(state).length >= MAX_EXTRA_SHAFTS ? `Mehr als ${MAX_EXTRA_SHAFTS} Zwischenaufzüge sind nicht möglich.` :
-    `Wähle das untere Ende des Zwischenaufzugs, dann das obere Ende in derselben Spalte (höchstens ${MAX_SHAFT_SPAN} Etagen). Über dem Schacht belegt das Aufzugshäuschen ein Feld.`);
+    `Wähle das untere Ende. Beide Aufzüge brauchen eine gemeinsame Etage zum Umsteigen. Ein Schacht bedient ${SHAFT_MIN_SPAN}–${MAX_SHAFT_SPAN} Etagen.`);
   else if (type === 'void') announce('Wähle ein Feld für eine Aussparung in der Fassade (oder eine bestehende zum Schließen). Der Weg zum Aufzug muss frei bleiben.');
   else if (type === 'demolish') announce('Wähle einen Raum für den Abriss. Verkaufte Eigentumswohnungen bringen 0 € Gutschrift.');
   else if (!type) announce('Bauwerkzeug abgewählt.');
   else if (state.cash < ROOM_TYPES[type].cost) announce('Das Baubudget reicht nicht aus.', true);
   else if (!starts) announce('Kein freier Platz für diesen Raum. Baue eine Etage oder wähle einen schmaleren Raum.', true);
   else announce('Wähle ein markiertes Startfeld.');
+}
+
+function shaftPlacementProblem(floor, column) {
+  if (shaftDraft) {
+    if (shaftDraft.column !== column) return 'Wähle das obere Ende in derselben Spalte.';
+    if (floor <= shaftDraft.floor) return 'Wähle das obere Ende über der Startetage.';
+    return extraShaftProblem(state, column, shaftDraft.floor, floor);
+  }
+  const firstEnd = floor + SHAFT_MIN_SPAN - 1;
+  const lastEnd = Math.min(floor + MAX_SHAFT_SPAN - 1, state.floors.length - 1);
+  for (let end = firstEnd; end <= lastEnd; end++) {
+    if (!extraShaftProblem(state, column, floor, end)) return '';
+  }
+  return extraShaftProblem(state, column, floor, firstEnd);
 }
 
 function markBuildStarts() {
@@ -250,10 +264,12 @@ function markBuildStarts() {
   let count = 0;
   for (const cell of grid.querySelectorAll('.cell')) {
     const column = Number(cell.dataset.column);
-    const fits = normal && (selected === 'elevator' ? !extraShaftProblem(state, column, shaftDraft?.floor ?? Number(cell.dataset.floor), Math.max(shaftDraft ? Number(cell.dataset.floor) : 0, (shaftDraft?.floor ?? Number(cell.dataset.floor)) + SHAFT_MIN_SPAN - 1)) && (!shaftDraft || column === shaftDraft.column) :
-      selected === 'void' ? !voidProblem(state, Number(cell.dataset.floor), column) : selected === 'shaft' ? shafts.has(column) :
-      Boolean(ROOM_TYPES[selected]) && !roomProblem(state, selected, Number(cell.dataset.floor), column));
+    const floor = Number(cell.dataset.floor);
+    const fits = normal && (selected === 'elevator' ? !shaftPlacementProblem(floor, column) :
+      selected === 'void' ? !voidProblem(state, floor, column) : selected === 'shaft' ? shafts.has(column) :
+      Boolean(ROOM_TYPES[selected]) && !roomProblem(state, selected, floor, column));
     cell.classList.toggle('build-start', fits);
+    cell.classList.toggle('shaft-start', normal && selected === 'elevator' && shaftDraft?.column === column && shaftDraft.floor === floor);
     if (fits) count++;
   }
   return count;
@@ -299,10 +315,11 @@ function updateTools() {
   }
   const basements = Math.abs(bottomFloor(state));
   byId('layout-summary').textContent = `${rightColumn(state) - leftColumn(state)} Felder breit · ${basements} Untergeschoss${basements === 1 ? '' : 'e'}`;
+  byId('shaft-range').textContent = `Hauptschacht derzeit bis ${floorLabel(mainShaftTop(state))} · max. ${MAX_SHAFT_SPAN} Halte`;
   byId('move-shaft').setAttribute('aria-pressed', String(selected === 'shaft'));
   byId('toggle-void').setAttribute('aria-pressed', String(selected === 'void'));
   byId('build-extra-shaft').setAttribute('aria-pressed', String(selected === 'elevator'));
-  byId('build-extra-shaft').querySelector('small').textContent = `${extraShafts(state).length}/${MAX_EXTRA_SHAFTS} · max. ${MAX_SHAFT_SPAN} Etagen`;
+  byId('build-extra-shaft').querySelector('small').textContent = `${extraShafts(state).length}/${MAX_EXTRA_SHAFTS} · ab ${money(shaftCost(1, SHAFT_MIN_SPAN))}`;
   byId('toggle-void').querySelector('small').textContent = `${voidCount(state)} · ${money(VOID_COST)}`;
   byId('floor-build').disabled = state.floors.length >= MAX_FLOORS;
   byId('floor-price').textContent = state.floors.length >= MAX_FLOORS ? 'Maximum' : money(FLOOR_COST);
@@ -585,7 +602,8 @@ function drawTower() {
       }
     }
     const shaft = document.createElement('div');
-    shaft.className = floor > mainShaftTop(state) ? 'shaft blind' : 'shaft';   // über der Reichweite bedient der Hauptschacht keine Etage mehr
+    const aboveMain = floor > mainShaftTop(state);
+    shaft.className = aboveMain ? 'shaft blind' : 'shaft';
     shaft.setAttribute('aria-hidden', 'true');
     row.append(shaft);
     if (floor > 0) {
@@ -604,7 +622,8 @@ function drawTower() {
       for (let column = left; column < right; column++) {
         const cell = document.createElement('button');
         const room = roomAt(state, floor, column);
-        const description = room ? ROOM_TYPES[room.type].name : floor > 0 && extraShaftAt(state, floor, column) >= 0 ? 'Zwischenaufzug' : voidAt(state, floor, column) ? 'Aussparung' : column === shaftColumn(state) ? 'Aufzug' : 'freies Feld';
+        const description = room ? ROOM_TYPES[room.type].name : floor > 0 && extraShaftAt(state, floor, column) >= 0 ? 'Zwischenaufzug' : voidAt(state, floor, column) ? 'Aussparung' :
+          column === shaftColumn(state) ? (aboveMain ? 'Hauptschacht außerhalb der regulären Reichweite' : 'Aufzug') : 'freies Feld';
         cell.type = 'button';
         cell.className = voidAt(state, floor, column) ? 'cell void' : 'cell';
         cell.style.gridColumn = column - left + 1;
@@ -756,11 +775,9 @@ function showPreview(cell) {
     return;
   }
   if (heatmapMode.value === 'normal' && selected === 'elevator') {
-    const from = shaftDraft && shaftDraft.column === column ? Math.min(shaftDraft.floor, floor) : floor;
-    const to = shaftDraft && shaftDraft.column === column ? Math.max(shaftDraft.floor, floor) : floor;
-    const blocked = shaftDraft ? shaftDraft.column !== column || to - from + 1 < SHAFT_MIN_SPAN || Boolean(extraShaftProblem(state, column, from, to)) :
-      Boolean(extraShaftProblem(state, column, floor, Math.min(state.floors.length - 1, floor + SHAFT_MIN_SPAN - 1)));
-    for (let level = from; level <= to; level++) {
+    const blocked = Boolean(shaftPlacementProblem(floor, column));
+    const from = !blocked && shaftDraft ? shaftDraft.floor : floor;
+    for (let level = from; level <= floor; level++) {
       const segment = getCell(level, column);
       if (!segment) continue;
       segment.classList.add(blocked ? 'blocked' : 'preview');
@@ -949,13 +966,20 @@ grid.addEventListener('click', event => {
     return;
   }
   if (selected === 'elevator') {
-    if (!shaftDraft || shaftDraft.column !== column || shaftDraft.floor === floor) {
-      shaftDraft = { floor, column };
-      announce(`Unteres Ende: ${floorLabel(floor)}. Wähle nun das obere Ende in derselben Spalte.`);
+    const problem = shaftPlacementProblem(floor, column);
+    if (problem) {
+      announce(problem, true);
       return;
     }
-    const from = Math.min(shaftDraft.floor, floor);
-    const to = Math.max(shaftDraft.floor, floor);
+    if (!shaftDraft) {
+      shaftDraft = { floor, column };
+      markBuildStarts();
+      clearPreview();
+      announce(`Unteres Ende: ${floorLabel(floor)}. Wähle ein markiertes oberes Ende in derselben Spalte.`);
+      return;
+    }
+    const from = shaftDraft.floor;
+    const to = floor;
     const result = buildExtraShaft(state, column, from, to);
     shaftDraft = null;
     if (!result) selected = null;

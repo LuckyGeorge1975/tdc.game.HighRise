@@ -1284,7 +1284,7 @@ test('Ein Zwischenaufzug wird in zwei Klicks gebaut, hat ein Aufzugshäuschen un
   await page.getByText('Grundriss erweitern').click();
   await page.locator('#build-extra-shaft').click();
   await page.locator('#tower-level-2 .cell[data-column="8"]').click();
-  await expect(page.locator('#message')).toContainText('obere Ende');
+  await expect(page.locator('#message')).toContainText('markiertes oberes Ende');
   await page.locator('#tower-level-5 .cell[data-column="8"]').click();
   await expect(page.locator('#message')).toContainText('Zwischenaufzug von');
   await expect(page.locator('.shaft.extra')).toHaveCount(4);
@@ -1292,4 +1292,52 @@ test('Ein Zwischenaufzug wird in zwei Klicks gebaut, hat ein Aufzugshäuschen un
   await expect(page.locator('#tower-level-6 .shaft-cap')).toHaveCount(1);
   await expect(page.locator('.lift-car.shuttle')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/extra-shaft.png' });
+});
+
+test('Mobiler Zwischenaufzug zeigt Reichweite und behält die Startetage nach einer falschen Auswahl', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  try {
+    const saved = { ...emptyGame(), cash: 100000, speed: 0, floors: Array.from({ length: 15 }, () => []), basements: [[]] };
+    await page.addInitScript(game => {
+      if (!localStorage.getItem('highrise.save.v1')) localStorage.setItem('highrise.save.v1', JSON.stringify(game));
+    }, saved);
+    await page.goto('./');
+    const navigation = page.getByLabel('Etage im Turm wählen');
+    const cell = (floor, column) => page.locator(`#tower-level-${floor} .cell[data-column="${column}"]`);
+    await navigation.selectOption('13');
+    await expect(cell(13, 5)).toHaveAccessibleName(/Hauptschacht außerhalb der regulären Reichweite/);
+    await cell(13, 0).tap();
+    await expect(page.locator('#message')).toContainText('Baue einen Zwischenaufzug');
+
+    const sheet = page.getByRole('dialog', { name: 'Bauen' });
+    await openMobileBuild(page, 'Grundriss');
+    await expect(sheet.locator('#shaft-range')).toHaveText('Hauptschacht derzeit bis Etage 8 · max. 10 Halte');
+    await expect(sheet.locator('#build-extra-shaft')).toContainText('11.000 €');
+    await sheet.locator('#build-extra-shaft').tap();
+    await navigation.selectOption('4');
+    await expect(cell(4, 9)).toHaveClass(/build-start/);
+    await cell(4, 9).tap();
+    await expect(cell(4, 9)).toHaveClass(/shaft-start/);
+    await expect(cell(5, 9)).not.toHaveClass(/build-start/);
+    await navigation.selectOption('14');
+    await expect(cell(14, 9)).not.toHaveClass(/build-start/);
+    await cell(14, 9).tap();
+    await expect(page.locator('#message')).toContainText('höchstens 10 Etagen');
+    await expect(cell(4, 9)).toHaveClass(/shaft-start/);
+    await expect(cell(13, 9)).not.toHaveClass(/blocked/);
+
+    await navigation.selectOption('13');
+    await expect(cell(13, 9)).toHaveClass(/build-start/);
+    await cell(13, 9).tap();
+    await expect(page.locator('.shaft.extra')).toHaveCount(10);
+    await expect(page.locator('#tower-level-14 .shaft-cap')).toHaveCount(1);
+    await expect(page.locator('.lift-car.shuttle')).toHaveCount(1);
+    await openMobileBuild(page);
+    await sheet.getByRole('button', { name: /^Büro / }).tap();
+    await navigation.selectOption('13');
+    await expect(cell(13, 0)).toHaveClass(/build-start/);
+    await cell(13, 0).tap();
+    await expect(cell(13, 0)).toHaveAccessibleName(/Büro/);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(915);
+  } finally { await page.close(); }
 });
